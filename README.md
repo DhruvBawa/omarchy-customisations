@@ -10,3 +10,4 @@ I also use this project to put what I’ve learnt in my university modules into 
 ## Customisations
 
 - [Smart screenshot selection](native/slurp-smart-selection/) — I patched slurp so I can drag to capture a region or right-click to capture a window or monitor.
+- [Vim-style navigation in Folio](native/folio-vim-navigation/) — I added `h`, `j`, `k` and `l` shortcuts to the grid, list and column views while keeping text fields editable.

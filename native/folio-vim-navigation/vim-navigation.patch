@@ -1,0 +1,137 @@
+diff --git a/src/FolderColumns.qml b/src/FolderColumns.qml
+index 5d72dae..dd24956 100644
+--- a/src/FolderColumns.qml
++++ b/src/FolderColumns.qml
+@@ -556,7 +556,9 @@ FocusScope {
+                 Band { view: here; rowHeight: view.rowHeight }
+                 ColumnDrop { items: here; folder: backend.path }
+ 
+-                Keys.onPressed: (event) => selecting.handleKey(event)
++                Keys.onPressed: (event) => selecting.handleNavigation(event,
++                    () => view.LayoutMirroring.enabled ? view.enter() : backend.goUp(),
++                    () => view.LayoutMirroring.enabled ? backend.goUp() : view.enter())
+                 // Into a folder is the way the columns grow: leftward, when
+                 // mirrored.
+                 Keys.onRightPressed: (event) => {
+diff --git a/src/FolderGrid.qml b/src/FolderGrid.qml
+index 0ad40e7..5458db8 100644
+--- a/src/FolderGrid.qml
++++ b/src/FolderGrid.qml
+@@ -19,7 +19,7 @@ GridView {
+ 
+     // A page is the rows in sight, less one, a whole row at a time.
+     Selecting { id: selecting; view: grid; grid: true; pageStep: Math.max(1, Math.floor(grid.height / grid.cellHeight) - 1) * Math.max(1, grid.columns) }
+-    Keys.onPressed: (event) => selecting.handleKey(event)
++    Keys.onPressed: (event) => selecting.handleNavigation(event)
+ 
+     Band {
+         view: grid
+diff --git a/src/FolderList.qml b/src/FolderList.qml
+index b34008a..66ddef8 100644
+--- a/src/FolderList.qml
++++ b/src/FolderList.qml
+@@ -27,7 +27,9 @@ FileListView {
+     onRowHeightChanged: Qt.callLater(() => { if (currentIndex >= 0) { forceLayout(); positionViewAtIndex(currentIndex, ListView.Contain) } })
+ 
+     Selecting { id: selecting; view: list; pageStep: Math.max(1, Math.floor(list.height / list.rowHeight) - 1) }
+-    Keys.onPressed: (event) => selecting.handleKey(event)
++    Keys.onPressed: (event) => selecting.handleNavigation(event,
++        () => LayoutMirroring.enabled ? deeper() : shallower(),
++        () => LayoutMirroring.enabled ? shallower() : deeper())
+ 
+     Band { view: list; rowHeight: list.rowHeight }
+ 
+diff --git a/src/Selecting.qml b/src/Selecting.qml
+index e36a081..8c74e5f 100644
+--- a/src/Selecting.qml
++++ b/src/Selecting.qml
+@@ -216,6 +216,27 @@ QtObject {
+         return true
+     }
+ 
++    // Only translate letters while a file view has focus. Text fields and
++    // command shortcuts keep their normal input.
++    function handleNavigation(event, left, right) {
++        const arrows = { [Qt.Key_H]: Qt.Key_Left, [Qt.Key_J]: Qt.Key_Down,
++                         [Qt.Key_K]: Qt.Key_Up, [Qt.Key_L]: Qt.Key_Right }
++        if (!plain(event) || arrows[event.key] === undefined)
++            return handleKey(event)
++        const mapped = { key: arrows[event.key], modifiers: event.modifiers, accepted: false }
++        if (mapped.key === Qt.Key_Left && left) {
++            left()
++            mapped.accepted = true
++        } else if (mapped.key === Qt.Key_Right && right) {
++            right()
++            mapped.accepted = true
++        } else {
++            handleKey(mapped)
++        }
++        event.accepted = mapped.accepted
++        return event.accepted
++    }
++
+     // Handles paging, Ctrl+Space selection toggling, and arrow navigation.
+     function handleKey(event) {
+         return page(event) || toggleAtCursor(event) || (grid ? stepGrid(event) : stepList(event))
+diff --git a/tests/test_ui.cpp b/tests/test_ui.cpp
+index 0ada957..7564216 100644
+--- a/tests/test_ui.cpp
++++ b/tests/test_ui.cpp
+@@ -1815,6 +1815,21 @@ private slots:
+             QMetaObject::invokeMethod(root.get(), "cursorInView", Q_RETURN_ARG(QVariant, inView));
+             return inView.toBool();
+         };
++        // Vim navigation follows the same file-view cursor as the arrows.
++        QTest::keyClick(window, Qt::Key_Down);
++        const int beforeVim = root->property("cursor").toInt();
++        QTest::keyClick(window, Qt::Key_J);
++        const int afterVim = root->property("cursor").toInt();
++        QVERIFY(afterVim > beforeVim);
++        QTest::keyClick(window, Qt::Key_K);
++        QTRY_COMPARE(root->property("cursor").toInt(), beforeVim);
++        if (viewType == "FolderGrid") {
++            QTest::keyClick(window, Qt::Key_L);
++            QTRY_COMPARE(root->property("cursor").toInt(), beforeVim + 1);
++            QTest::keyClick(window, Qt::Key_H);
++            QTRY_COMPARE(root->property("cursor").toInt(), beforeVim);
++        }
++
+         // Thirty presses take the cursor well past the fold in every view.
+         for (int i = 0; i < 30; ++i) {
+             QTest::keyClick(window, Qt::Key_Down);
+@@ -2861,7 +2876,7 @@ private slots:
+         QTRY_VERIFY(pane->property("editingPath").toBool() && pathField());
+         QCOMPARE(pathField()->property("selectedText").toString(), pathField()->property("text").toString());
+ 
+-        const QString bogus = dir.filePath("does-not-exist");
++        const QString bogus = dir.filePath("hjkl-does-not-exist");
+         type(bogus);
+         QCOMPARE(pathField()->property("text").toString(), bogus);
+         QTest::keyClick(window, Qt::Key_Return);
+@@ -5743,6 +5758,26 @@ private slots:
+             QTest::keyClick(window, Qt::Key_Left);
+             QTRY_COMPARE(backend.path(), filesPath);
+         }
++        QTest::keyClick(window, Qt::Key_Home);
++        if (viewType == QStringLiteral("FolderGrid")) {
++            QTest::keyClick(window, Qt::Key_L);
++            QCOMPARE(root->property("cursor").toInt(), 1);
++            QTest::keyClick(window, Qt::Key_H);
++            QCOMPARE(root->property("cursor").toInt(), 0);
++            QTest::keyClick(window, Qt::Key_Right, Qt::ShiftModifier);
++            QCOMPARE(root->property("cursor").toInt(), 1);
++            QCOMPARE(folder->selectedCount(), 2);
++        } else if (viewType == QStringLiteral("FolderList")) {
++            QTest::keyClick(window, Qt::Key_L);
++            QTRY_VERIFY(folder->isExpanded(0));
++            QTest::keyClick(window, Qt::Key_H);
++            QTRY_VERIFY(!folder->isExpanded(0));
++        } else {
++            QTest::keyClick(window, Qt::Key_L);
++            QTRY_COMPARE(backend.path(), home.filePath("files/alpha"));
++            QTest::keyClick(window, Qt::Key_H);
++            QTRY_COMPARE(backend.path(), filesPath);
++        }
+         QCOMPARE(root->property("parentArrows").toInt(), expectedParentArrows);
+         QVERIFY2(host.warnings.isEmpty(), qPrintable(host.warnings.join("\n")));
+     }

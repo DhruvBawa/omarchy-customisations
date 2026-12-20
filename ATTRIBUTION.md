@@ -6,7 +6,7 @@ These are the projects I’ve customised on my machine. The revisions below iden
 | --- | --- | --- | --- |
 | [Omarchy](https://github.com/omacom/omarchy) | Shell widgets, Hyprland settings and automation hooks | Installed package 4.6.1-1 | MIT |
 | [slurp](https://github.com/emersion/slurp) | Right-click window selection and accidental-click handling | [fc921b6](https://github.com/emersion/slurp/commit/fc921b603ee02afff42aba9eb073e82fab900048) | MIT · © 2018 emersion |
-| [Folio](https://github.com/omacom/folio) | Vim-style file navigation and keyboard tests | [e759cc9](https://github.com/omacom/folio/commit/e759cc99ce18edfa1c59a0c206d8f160019fb20c) | MIT · © 2026 David Heinemeier Hansson |
+| [Folio](https://github.com/omacom/folio) | [Vim-style file navigation and keyboard tests](native/folio-vim-navigation/) | [e759cc9](https://github.com/omacom/folio/commit/e759cc99ce18edfa1c59a0c206d8f160019fb20c) | MIT · © 2026 David Heinemeier Hansson |
 | [OmarchyBuds](https://github.com/jzuijlek/omarchy-buds) | Passive Bluetooth connection mode for the Galaxy Buds daemon | [27e66c0](https://github.com/jzuijlek/omarchy-buds/commit/27e66c0afbfa9bb9d4bea406fc642f2fc50190e1) | MIT · © 2026 Jonathan van Zuijlekom |
 
 The Omarchy package version is a comparison point. Individual plugins may have been cloned from earlier releases. The licences above apply to the respective upstream projects.
