@@ -1,0 +1,344 @@
+#!/usr/bin/env python3
+"""Explicit, guarded Google OAuth repair flow for calcurse-caldav."""
+
+from __future__ import annotations
+
+import fcntl
+import getpass
+import os
+from pathlib import Path
+import re
+import signal
+import shlex
+import shutil
+import subprocess
+import sys
+from datetime import datetime
+from urllib.parse import parse_qs, urlsplit
+
+
+AUTH_URL_RE = re.compile(r"^https://accounts\.google\.com/o/oauth2/\S+$", re.MULTILINE)
+SECRET_REPLACEMENTS = (
+    (re.compile(r"([?&]code=)[^&\s]+", re.IGNORECASE), r"\1[REDACTED]"),
+    (
+        re.compile(
+            r"(access_token|refresh_token|client_secret)([\"'= :]+)[^,\"' }\s]+",
+            re.IGNORECASE,
+        ),
+        r"\1\2[REDACTED]",
+    ),
+    (
+        re.compile(r"(Authorization:?\s*(?:Bearer|Basic)?\s*)\S+", re.IGNORECASE),
+        r"\1[REDACTED]",
+    ),
+)
+
+
+def terminal_safe(value: str) -> str:
+    """Remove control characters that could alter a terminal or log viewer."""
+    return "".join(
+        character
+        for character in value
+        if character in "\n\t" or 32 <= ord(character) < 127 or ord(character) >= 160
+    )
+
+
+def sanitized(value: str, exact_secret: str = "") -> str:
+    if exact_secret:
+        value = value.replace(exact_secret, "[REDACTED]")
+    for pattern, replacement in SECRET_REPLACEMENTS:
+        value = pattern.sub(replacement, value)
+    return terminal_safe(value)
+
+
+def bounded_timeout(name: str, default: int, minimum: int, maximum: int) -> int:
+    try:
+        value = int(os.environ.get(name, str(default)))
+    except ValueError:
+        return default
+    return value if minimum <= value <= maximum else default
+
+
+def state_directory() -> Path:
+    configured = os.environ.get("CALCURSE_GOOGLE_STATE_DIR")
+    if configured:
+        path = Path(configured)
+    elif os.environ.get("XDG_STATE_HOME"):
+        path = Path(os.environ["XDG_STATE_HOME"]) / "calcurse-google"
+    elif os.environ.get("HOME"):
+        path = Path(os.environ["HOME"]) / ".local/state/calcurse-google"
+    else:
+        path = Path("/tmp") / f"calcurse-google-{os.getuid()}"
+    path.mkdir(mode=0o700, parents=True, exist_ok=True)
+    path.chmod(0o700)
+    return path
+
+
+def append_log(state_dir: Path, phase: str, returncode: int, output: str, secret: str = "") -> None:
+    log_path = state_dir / "login.log"
+    try:
+        with log_path.open("a", encoding="utf-8") as log:
+            log.write(f"\n[{datetime.now().astimezone().isoformat()}] phase={phase} exit={returncode}\n")
+            log.write(sanitized(output[-65536:], secret))
+            if output and not output.endswith("\n"):
+                log.write("\n")
+        log_path.chmod(0o600)
+        if log_path.stat().st_size > 524288:
+            tail = log_path.read_bytes()[-262144:]
+            temporary = log_path.with_suffix(".tmp")
+            temporary.write_bytes(tail)
+            temporary.chmod(0o600)
+            temporary.replace(log_path)
+    except OSError:
+        # Logging must never block recovery of the calendar connection.
+        pass
+
+
+def run_caldav(caldav: str, arguments: list[str], timeout: int) -> tuple[int, str]:
+    environment = os.environ.copy()
+    environment["BROWSER"] = "false"
+    try:
+        process = subprocess.Popen(
+            [caldav, *arguments],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            errors="replace",
+            env=environment,
+            start_new_session=True,
+        )
+    except OSError as error:
+        return 126, f"Could not execute {caldav}: {error}\n"
+
+    try:
+        output, _ = process.communicate(timeout=timeout)
+        return process.returncode, output
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(process.pid, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+        try:
+            output, _ = process.communicate(timeout=5)
+        except subprocess.TimeoutExpired:
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            output, _ = process.communicate()
+        return 124, output + f"\nTimed out after {timeout}s.\n"
+    except KeyboardInterrupt:
+        try:
+            os.killpg(process.pid, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+        try:
+            process.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            process.wait()
+        raise
+
+
+def find_authorization_url(output: str) -> str:
+    for candidate in reversed(AUTH_URL_RE.findall(output)):
+        parsed = urlsplit(candidate)
+        if parsed.scheme == "https" and parsed.hostname == "accounts.google.com":
+            return candidate
+    return ""
+
+
+def open_browser(url: str) -> tuple[bool, str]:
+    configured = os.environ.get("CALCURSE_BROWSER_OPEN")
+    if configured:
+        command = shlex.split(configured)
+    elif shutil.which("xdg-open"):
+        command = ["xdg-open"]
+    elif shutil.which("gio"):
+        command = ["gio", "open"]
+    else:
+        return False, "No browser-opening command (xdg-open or gio) was found."
+
+    if not command:
+        return False, "The configured browser-opening command is empty."
+    try:
+        completed = subprocess.run(
+            [*command, url],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+            text=True,
+            errors="replace",
+            timeout=15,
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        # GUI launchers can remain attached after handing the URL to a browser.
+        return True, ""
+    except OSError as error:
+        return False, str(error)
+    if completed.returncode == 0:
+        return True, ""
+    detail = completed.stderr.strip()
+    return False, detail or f"browser opener exited with status {completed.returncode}"
+
+
+def callback_code(value: str) -> tuple[str, str]:
+    value = value.strip()
+    if not value:
+        return "", "Nothing was pasted."
+    if len(value) > 16384:
+        return "", "The pasted value is unexpectedly long."
+
+    if "://" in value:
+        try:
+            parsed = urlsplit(value)
+        except ValueError:
+            return "", "The pasted callback address is malformed."
+        if parsed.scheme != "http" or parsed.hostname not in {"127.0.0.1", "localhost", "::1"}:
+            return "", "The callback must be the local 127.0.0.1/localhost address from Google."
+        parameters = parse_qs(parsed.query, keep_blank_values=True)
+        fragment_parameters = parse_qs(parsed.fragment, keep_blank_values=True)
+        for key, values in fragment_parameters.items():
+            parameters.setdefault(key, values)
+    elif value.startswith(("code=", "error=")):
+        parameters = parse_qs(value, keep_blank_values=True)
+    else:
+        parameters = {}
+        if re.fullmatch(r"[A-Za-z0-9._~+/=-]{8,4096}", value):
+            return value, ""
+
+    if parameters.get("error"):
+        error = parameters["error"][0] or "authorization_error"
+        description = terminal_safe(parameters.get("error_description", [""])[0])
+        detail = f": {description}" if description else ""
+        return "", f"Google did not authorize access ({error}{detail})."
+
+    codes = parameters.get("code", [])
+    code = codes[0].strip() if codes else ""
+    if not code:
+        return "", "That address does not contain a Google authorization code."
+    if not re.fullmatch(r"[A-Za-z0-9._~+/=-]{8,4096}", code):
+        return "", "The authorization code has an unexpected format."
+    return code, ""
+
+
+def show_failure(output: str, fallback: str) -> None:
+    cleaned = sanitized(output).strip()
+    if cleaned:
+        lines = cleaned.splitlines()[-20:]
+        print("\n".join(lines), file=sys.stderr)
+    else:
+        print(fallback, file=sys.stderr)
+
+
+def main() -> int:
+    os.umask(0o077)
+    if len(sys.argv) != 1:
+        print("Usage: calcurse-google-login", file=sys.stderr)
+        print("Paste the callback only at the private prompt; do not put it on the command line.", file=sys.stderr)
+        return 64
+    if not sys.stdin.isatty():
+        print("This login flow needs an interactive terminal.", file=sys.stderr)
+        return 64
+
+    caldav_setting = os.environ.get("CALCURSE_CALDAV_BIN", "calcurse-caldav")
+    caldav = shutil.which(caldav_setting)
+    if not caldav:
+        print("calcurse-caldav is not installed or is not executable.", file=sys.stderr)
+        return 127
+
+    try:
+        state_dir = state_directory()
+    except OSError as error:
+        print(f"Could not create the private login state directory: {error}", file=sys.stderr)
+        return 73
+
+    try:
+        lock_fd = os.open(state_dir / "launcher.lock", os.O_CREAT | os.O_RDWR, 0o600)
+        fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        print("Another Google Calendar sync or login is already running. Try again shortly.", file=sys.stderr)
+        return 75
+    except OSError as error:
+        print(f"Could not lock the Google Calendar login flow: {error}", file=sys.stderr)
+        return 73
+
+    probe_timeout = bounded_timeout("CALCURSE_LOGIN_PROBE_TIMEOUT", 30, 5, 300)
+    status, output = run_caldav(caldav, [], probe_timeout)
+    append_log(state_dir, "probe", status, output)
+    if status == 0:
+        print("Google Calendar is already connected and synchronized.")
+        return 0
+    if status == 124:
+        print("Google could not be reached before the login check timed out.", file=sys.stderr)
+        return 69
+
+    authorization_url = find_authorization_url(output)
+    if not authorization_url:
+        print("Could not start Google authorization.", file=sys.stderr)
+        show_failure(output, "calcurse-caldav returned no diagnostic information.")
+        print(f"Details were saved to {state_dir / 'login.log'}", file=sys.stderr)
+        return status or 70
+
+    opened, browser_error = open_browser(authorization_url)
+    if not opened:
+        print(f"The browser could not be opened automatically: {browser_error}", file=sys.stderr)
+        print("Open this address manually:", file=sys.stderr)
+        print(authorization_url, file=sys.stderr)
+
+    print(
+        "\nFinish signing in to Google in the browser.\n"
+        "When Firefox reaches its ‘Unable to connect’ page, copy the ENTIRE\n"
+        "address from the address bar and paste it below. The local connection\n"
+        "error is expected with this version of calcurse-caldav.\n"
+        "Your paste will be hidden because it contains a temporary secret.\n"
+    )
+
+    code = ""
+    for attempt in range(3):
+        try:
+            pasted = getpass.getpass("Callback address: ")
+        except EOFError:
+            print("\nNo callback was provided; login cancelled.", file=sys.stderr)
+            return 64
+        code, error = callback_code(pasted)
+        pasted = ""
+        if code:
+            break
+        print(error, file=sys.stderr)
+        if error.startswith("Google did not authorize"):
+            return 77
+        if attempt < 2:
+            print("Please copy the complete address from Firefox and try again.", file=sys.stderr)
+    if not code:
+        print("Too many invalid callback attempts; login cancelled.", file=sys.stderr)
+        return 64
+
+    exchange_timeout = bounded_timeout("CALCURSE_LOGIN_TIMEOUT", 120, 15, 600)
+    status, exchange_output = run_caldav(caldav, ["--authcode", code], exchange_timeout)
+    append_log(state_dir, "exchange", status, exchange_output, code)
+    redacted_output = sanitized(exchange_output, code)
+    code = ""
+
+    if status == 0:
+        print("Google Calendar is connected and synchronized.")
+        return 0
+    if status == 124:
+        print("Google authorization timed out. Run calcurse-google-login to try again.", file=sys.stderr)
+    else:
+        print("Google authorization or the first synchronization failed.", file=sys.stderr)
+        show_failure(redacted_output, "calcurse-caldav returned no diagnostic information.")
+    print(f"Redacted details were saved to {state_dir / 'login.log'}", file=sys.stderr)
+    return status or 70
+
+
+if __name__ == "__main__":
+    try:
+        raise SystemExit(main())
+    except KeyboardInterrupt:
+        print("\nGoogle Calendar login cancelled.", file=sys.stderr)
+        raise SystemExit(130)

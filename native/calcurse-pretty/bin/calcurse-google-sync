@@ -1,0 +1,226 @@
+#!/bin/bash
+
+# Non-interactive, best-effort Google Calendar synchronization for calcurse.
+# This is the only command that background hooks should call: it prevents
+# OAuth browser launches, serializes callers, applies a timeout, records a
+# redacted log, and turns failures into useful (rate-limited) notifications.
+
+set -uo pipefail
+umask 077
+
+context="manual"
+if [[ ${1:-} == "--context" ]]; then
+  context="${2:-}"
+  shift 2 || true
+fi
+
+if (( $# != 0 )) || [[ ! "$context" =~ ^(manual|save|startup)$ ]]; then
+  printf 'Usage: %s [--context manual|save|startup]\n' "${0##*/}" >&2
+  exit 64
+fi
+
+if [[ -n ${CALCURSE_GOOGLE_STATE_DIR:-} ]]; then
+  state_dir="$CALCURSE_GOOGLE_STATE_DIR"
+elif [[ -n ${XDG_STATE_HOME:-} ]]; then
+  state_dir="$XDG_STATE_HOME/calcurse-google"
+elif [[ -n ${HOME:-} ]]; then
+  state_dir="$HOME/.local/state/calcurse-google"
+else
+  state_dir="/tmp/calcurse-google-$UID"
+fi
+
+state_ready=false
+if mkdir -p -- "$state_dir" 2>/dev/null && chmod 700 -- "$state_dir" 2>/dev/null; then
+  state_ready=true
+fi
+
+log_file=""
+if $state_ready; then
+  log_file="$state_dir/sync.log"
+fi
+
+redact() {
+  sed -E \
+    -e 's/([?&]code=)[^&[:space:]]+/\1[REDACTED]/g' \
+    -e 's/(access_token|refresh_token|client_secret)(["'"'"'= :]+)[^,"'"'"' }[:space:]]+/\1\2[REDACTED]/Ig' \
+    -e 's/(Authorization:?[[:space:]]*(Bearer|Basic)?[[:space:]]*)[^[:space:]]+/\1[REDACTED]/Ig' |
+    LC_ALL=C tr -d '\000-\010\013\014\016-\037\177'
+}
+
+append_log() {
+  local status="$1" output_file="$2" rotated
+  [[ -n "$log_file" ]] || return 0
+
+  {
+    printf '\n[%s] context=%s exit=%s\n' "$(date --iso-8601=seconds 2>/dev/null || date)" "$context" "$status"
+    tail -c 65536 -- "$output_file" 2>/dev/null | redact
+  } >>"$log_file" 2>/dev/null || return 0
+  chmod 600 -- "$log_file" 2>/dev/null || true
+
+  if [[ -f "$log_file" ]] && (( $(stat -c %s -- "$log_file" 2>/dev/null || printf 0) > 524288 )); then
+    rotated="$state_dir/sync.log.tmp.$$"
+    if tail -c 262144 -- "$log_file" >"$rotated" 2>/dev/null; then
+      chmod 600 -- "$rotated" 2>/dev/null || true
+      mv -f -- "$rotated" "$log_file" 2>/dev/null || true
+    fi
+  fi
+}
+
+notify_failure() {
+  local category="$1" title body urgency="normal" notify_bin now last=0 stamp cooldown
+
+  case "$category:$context" in
+    auth:save)
+      title="Calcurse saved locally"
+      body="Google login expired. Run calcurse-google-login to reconnect."
+      ;;
+    auth:*)
+      title="Google Calendar login expired"
+      body="Calcurse is available locally. Run calcurse-google-login to reconnect."
+      ;;
+    network:save)
+      title="Calcurse saved locally"
+      body="Google sync is temporarily unavailable; it will retry later."
+      ;;
+    network:*)
+      title="Google Calendar unavailable"
+      body="Calcurse opened locally and will retry syncing later."
+      ;;
+    setup:*)
+      title="Google Calendar sync needs attention"
+      body="A local configuration or dependency error prevented syncing."
+      urgency="critical"
+      ;;
+    timeout:save)
+      title="Calcurse saved locally"
+      body="Google sync timed out; it will retry later."
+      ;;
+    timeout:*)
+      title="Google Calendar sync timed out"
+      body="Calcurse opened locally and will retry later."
+      ;;
+    *)
+      title="Google Calendar sync failed"
+      body="Calcurse remains available locally. See ${log_file:-the terminal output} for details."
+      ;;
+  esac
+
+  if [[ "$context" == manual ]]; then
+    printf '%s: %s\n' "$title" "$body" >&2
+    return 0
+  fi
+
+  notify_bin="${CALCURSE_NOTIFY_BIN:-notify-send}"
+  command -v -- "$notify_bin" >/dev/null 2>&1 || return 0
+
+  cooldown="${CALCURSE_NOTIFY_COOLDOWN:-300}"
+  [[ "$cooldown" =~ ^[0-9]+$ ]] || cooldown=300
+  stamp="$state_dir/notify-$category"
+  now="$(date +%s 2>/dev/null || printf 0)"
+  if $state_ready && [[ -r "$stamp" ]]; then
+    read -r last <"$stamp" || last=0
+    [[ "$last" =~ ^[0-9]+$ ]] || last=0
+    if (( now > 0 && now >= last && now - last < cooldown )); then
+      return 0
+    fi
+  fi
+
+  if "$notify_bin" -a Calcurse -u "$urgency" "$title" "$body" >/dev/null 2>&1; then
+    if $state_ready; then
+      printf '%s\n' "$now" >"$stamp.tmp.$$" 2>/dev/null &&
+        mv -f -- "$stamp.tmp.$$" "$stamp" 2>/dev/null || true
+    fi
+  fi
+}
+
+finish_failure() {
+  local category="$1" exit_code="$2" summary="$3"
+  printf '%s\n' "$summary" >&2
+  notify_failure "$category"
+  exit "$exit_code"
+}
+
+caldav_bin="${CALCURSE_CALDAV_BIN:-calcurse-caldav}"
+if ! command -v -- "$caldav_bin" >/dev/null 2>&1; then
+  finish_failure setup 78 "calcurse-caldav is not installed or is not executable."
+fi
+
+# A wrapper-level lock prevents overlapping startup/save/login attempts.  The
+# calcurse-caldav lock remains the final guard for invocations outside this
+# wrapper.  Missing flock is non-fatal because calcurse-caldav has its own lock.
+if $state_ready && command -v flock >/dev/null 2>&1; then
+  exec 9>"$state_dir/launcher.lock"
+  if ! flock -n 9; then
+    printf '%s\n' "A Google Calendar sync is already running; skipped this request." >&2
+    exit 75
+  fi
+fi
+
+tmp_root="${TMPDIR:-/tmp}"
+output_file="$(mktemp "$tmp_root/calcurse-google-sync.XXXXXX" 2>/dev/null)" ||
+  finish_failure setup 78 "Could not create a private temporary file for sync output."
+cleanup() {
+  rm -f -- "$output_file"
+}
+sync_pid=""
+stop_sync() {
+  local signal_name="$1" exit_code="$2"
+  trap - HUP INT TERM
+  if [[ -n "$sync_pid" ]] && kill -0 "$sync_pid" 2>/dev/null; then
+    # GNU timeout normally leads its managed process group.  Fall back to
+    # signaling timeout itself; it forwards termination to its child.
+    kill -s "$signal_name" -- "-$sync_pid" 2>/dev/null ||
+      kill -s "$signal_name" "$sync_pid" 2>/dev/null || true
+    wait "$sync_pid" 2>/dev/null || true
+  fi
+  exit "$exit_code"
+}
+trap cleanup EXIT
+trap 'stop_sync HUP 129' HUP
+trap 'stop_sync INT 130' INT
+trap 'stop_sync TERM 143' TERM
+
+sync_timeout="${CALCURSE_SYNC_TIMEOUT:-45}"
+if [[ ! "$sync_timeout" =~ ^[0-9]+$ ]] || (( sync_timeout < 5 || sync_timeout > 600 )); then
+  sync_timeout=45
+fi
+
+if ! command -v timeout >/dev/null 2>&1; then
+  finish_failure setup 78 "The timeout command is required for guarded synchronization."
+fi
+
+# Do not use timeout's --foreground mode here: background sync is deliberately
+# non-interactive, and timeout should own/terminate the complete subprocess
+# group if calcurse-caldav or one of its import helpers hangs.
+BROWSER=false timeout --kill-after=5s "${sync_timeout}s" "$caldav_bin" >"$output_file" 2>&1 &
+sync_pid=$!
+if wait "$sync_pid"; then
+  status=0
+else
+  status=$?
+fi
+sync_pid=""
+
+append_log "$status" "$output_file"
+
+if (( status == 0 )); then
+  [[ "$context" != manual ]] || printf '%s\n' "Google Calendar synchronized."
+  exit 0
+fi
+
+output="$(tail -c 65536 -- "$output_file" 2>/dev/null || true)"
+
+if (( status == 124 || status == 137 )); then
+  finish_failure timeout 70 "Google Calendar synchronization timed out after ${sync_timeout}s."
+elif [[ "$output" =~ Another\ synchronization\ instance\ is\ already\ running ]]; then
+  printf '%s\n' "A Google Calendar sync is already running; skipped this request." >&2
+  exit 75
+elif [[ "$output" =~ Access\ token\ is\ missing|refresh\ token\ is\ expired|invalid_grant|InvalidGrantError|unauthorized_client|invalid_client|HTTP\ status\ code\ (401|403) ]]; then
+  finish_failure auth 77 "Google Calendar authorization is missing, expired, or revoked."
+elif [[ "$output" =~ Temporary\ failure\ in\ name\ resolution|ServerNotFoundError|Name\ or\ service\ not\ known|Network\ is\ unreachable|Connection\ refused|ConnectionResetError|ConnectionError|timed\ out|TimeoutError|certificate\ verify\ failed|CERTIFICATE_VERIFY_FAILED|HTTP\ status\ code\ (429|5[0-9][0-9]) ]]; then
+  finish_failure network 69 "Google Calendar could not be reached."
+elif [[ "$output" =~ Configuration\ file\ not\ found|Sync\ database\ not\ found|Invalid\ option|Hostname\ missing|Path\ missing|Permission\ denied|No\ such\ file\ or\ directory|Invalid\ calcurse\ binary|Incompatible\ calcurse\ binary ]]; then
+  finish_failure setup 78 "Google Calendar synchronization has a local setup error."
+else
+  finish_failure unknown 70 "Google Calendar synchronization failed unexpectedly."
+fi

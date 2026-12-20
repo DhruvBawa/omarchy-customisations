@@ -1,0 +1,19 @@
+#!/bin/bash
+
+# Open the WeeklyTasks entry flow while calcurse is idle. During text entry,
+# forward the literal key so typing a lowercase t continues to work normally.
+
+set -uo pipefail
+
+pane="${1:?missing tmux pane}"
+key="${2:-t}"
+weekly_bin="${CALCURSE_WEEKLY_TASKS_BIN:-$HOME/.local/bin/calcurse-weekly-tasks}"
+
+screen="$(tmux -L calcurse-popup capture-pane -p -t "$pane" -S -8 2>/dev/null || true)"
+
+if [[ "$screen" =~ (^|[[:space:]])Q[[:space:]]+Quit([[:space:]]|$) ]]; then
+  tmux -L calcurse-popup display-popup -t "$pane" -E -T ' Add Weekly Task ' -w 72 -h 18 \
+    "'$weekly_bin' add; status=\$?; if (( status != 0 )); then printf '\nPress Enter to close…'; read -r _; fi; exit \$status"
+else
+  tmux -L calcurse-popup send-keys -l -t "$pane" "$key"
+fi

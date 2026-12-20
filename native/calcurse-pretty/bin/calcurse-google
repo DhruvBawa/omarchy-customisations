@@ -1,0 +1,43 @@
+#!/bin/bash
+
+set -uo pipefail
+
+user_home="$HOME"
+sync_bin="${CALCURSE_GOOGLE_SYNC_BIN:-$user_home/.local/bin/calcurse-google-sync}"
+weekly_bin="${CALCURSE_WEEKLY_TASKS_BIN:-$user_home/.local/bin/calcurse-weekly-tasks}"
+tmux_config="${CALCURSE_POPUP_TMUX_CONFIG:-${XDG_CONFIG_HOME:-$user_home/.config}/calcurse/popup-tmux.conf}"
+calcurse_bin="${CALCURSE_BIN:-$user_home/.local/libexec/calcurse-pretty}"
+
+if [[ ! -x "$calcurse_bin" ]]; then
+  calcurse_bin="calcurse"
+fi
+
+# Sync is best-effort.  Its own wrapper handles timeouts, logging and
+# notifications; Google must never prevent access to the local calendar.
+if [[ -x "$weekly_bin" ]]; then
+  "$weekly_bin" refresh --context startup >/dev/null 2>&1 || true
+fi
+if [[ -x "$sync_bin" ]]; then
+  "$sync_bin" --context startup >/dev/null 2>&1 || true
+fi
+if ! command -v -- "$calcurse_bin" >/dev/null 2>&1; then
+  printf '%s\n' "calcurse is not installed or is not executable." >&2
+  command -v notify-send >/dev/null 2>&1 &&
+    notify-send -a Calcurse -u critical "Calcurse could not open" "The calcurse command is missing." >/dev/null 2>&1 || true
+  exit 127
+fi
+
+# tmux provides the persistent hide/show behavior, but calcurse itself remains
+# usable as a fallback if tmux is unavailable.
+if ! command -v tmux >/dev/null 2>&1; then
+  exec "$calcurse_bin" "$@"
+fi
+
+tmux_args=(-L calcurse-popup)
+if [[ -r "$tmux_config" ]]; then
+  tmux_args+=(-f "$tmux_config")
+fi
+tmux_args+=(new-session -A -s calendar "$calcurse_bin" "$@")
+
+tmux "${tmux_args[@]}"
+exit $?

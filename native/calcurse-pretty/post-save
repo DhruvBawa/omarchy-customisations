@@ -1,0 +1,16 @@
+#!/bin/bash
+
+# A local save is successful independently of Google.  The shared sync wrapper
+# handles recursion, overlapping saves, timeouts, logging and notifications.
+user_home="$HOME"
+sync_bin="${CALCURSE_GOOGLE_SYNC_BIN:-$user_home/.local/bin/calcurse-google-sync}"
+weekly_bin="${CALCURSE_WEEKLY_TASKS_BIN:-$user_home/.local/bin/calcurse-weekly-tasks}"
+if [[ -x "$weekly_bin" ]]; then
+  "$weekly_bin" refresh --context save >/dev/null 2>&1 || true
+fi
+if [[ -x "$sync_bin" ]]; then
+  "$sync_bin" --context save >/dev/null 2>&1 || true
+fi
+# Never make calcurse report a failed local save because a remote service,
+# desktop notifier, or optional synchronization command is unavailable.
+exit 0

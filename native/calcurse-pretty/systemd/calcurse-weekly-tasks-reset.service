@@ -1,0 +1,6 @@
+[Unit]
+Description=Reset the local calcurse WeeklyTasks checklist
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/calcurse-weekly-tasks refresh --context timer

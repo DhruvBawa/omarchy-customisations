@@ -1,0 +1,299 @@
+diff --git a/src/keys.c b/src/keys.c
+index 945e6dc..1c55370 100644
+--- a/src/keys.c
++++ b/src/keys.c
+@@ -125,8 +125,8 @@ static struct keydef_s keydef[NBVKEYS] = {
+ 	{ "generic-redraw", "^R", gettext_noop("Redraw") },
+ 	{ "generic-add-appt", "^A", gettext_noop("Add Appt") },
+ 	{ "generic-add-todo", "^T", gettext_noop("Add Todo") },
+-	{ "generic-prev-day", "T ^H", gettext_noop("-1 Day") },
+-	{ "generic-next-day", "t ^L", gettext_noop("+1 Day") },
++	{ "generic-prev-day", "^H", gettext_noop("-1 Day") },
++	{ "generic-next-day", "^L", gettext_noop("+1 Day") },
+ 	{ "generic-prev-week", "W ^K", gettext_noop("-1 Week") },
+ 	{ "generic-next-week", "w", gettext_noop("+1 Week") },
+ 	{ "generic-prev-month", "M", gettext_noop("-1 Month") },
+@@ -149,7 +149,7 @@ static struct keydef_s keydef[NBVKEYS] = {
+ 	{ "edit-item", "e E", gettext_noop("Edit Itm") },
+ 	{ "view-item", "v V RET", gettext_noop("View") },
+ 	{ "pipe-item", "|", gettext_noop("Pipe") },
+-	{ "flag-item", "!", gettext_noop("Flag Itm") },
++	{ "flag-item", "! T", gettext_noop("Check") },
+ 	{ "repeat", "r", gettext_noop("Repeat") },
+ 	{ "edit-note", "n N", gettext_noop("EditNote") },
+ 	{ "view-note", ">", gettext_noop("ViewNote") },
+diff --git a/src/todo.c b/src/todo.c
+index 9bd8f8a..d815479 100644
+--- a/src/todo.c
++++ b/src/todo.c
+@@ -43,9 +43,31 @@
+ 
+ llist_t todolist;
+ 
++#define GOOGLE_TODO_PREFIX "[Google/"
++#define WEEKLY_TODO_PREFIX "[WeeklyTasks/"
++
++enum todo_group {
++	TODO_GROUP_LOCAL,
++	TODO_GROUP_WEEKLY,
++	TODO_GROUP_GOOGLE
++};
++
++static enum todo_group todo_group(const struct todo *todo)
++{
++	if (!strncmp(todo->mesg, WEEKLY_TODO_PREFIX,
++		     strlen(WEEKLY_TODO_PREFIX)))
++		return TODO_GROUP_WEEKLY;
++	if (!strncmp(todo->mesg, GOOGLE_TODO_PREFIX,
++		     strlen(GOOGLE_TODO_PREFIX)))
++		return TODO_GROUP_GOOGLE;
++	return TODO_GROUP_LOCAL;
++}
++
+ static int todo_is_uncompleted(struct todo *todo, void *cbdata)
+ {
+-	return !todo->completed;
++	/* WeeklyTasks are checklists, so checked entries stay visible even when
++	 * the normal TODO view hides completed items. */
++	return !todo->completed || todo_group(todo) == TODO_GROUP_WEEKLY;
+ }
+ 
+ /* Returns a structure containing the selected item. */
+@@ -67,6 +89,18 @@ struct todo *todo_get_item(int item_number, int skip_completed)
+ 
+ static int todo_cmp(struct todo *a, struct todo *b)
+ {
++	enum todo_group group_a = todo_group(a);
++	enum todo_group group_b = todo_group(b);
++
++	/* Keep local, weekly and Google tasks in independent UI sections.
++	 * The numeric priority on managed tasks is only storage metadata and
++	 * must not make them absorb ordinary local priority groups. */
++	if (group_a != group_b)
++		return group_a - group_b;
++	/* The weekday encoded at the start of a WeeklyTasks message is its
++	 * primary order. Checking an item must not move it out of its day. */
++	if (group_a == TODO_GROUP_WEEKLY)
++		return strcmp(a->mesg, b->mesg);
+ 	if (a->completed && !b->completed)
+ 		return 1;
+ 	if (b->completed && !a->completed)
+diff --git a/src/ui-todo.c b/src/ui-todo.c
+index 46933b3..3d87bc1 100644
+--- a/src/ui-todo.c
++++ b/src/ui-todo.c
+@@ -39,6 +39,101 @@
+ 
+ static unsigned ui_todo_view = 0;
+ 
++#define GOOGLE_TODO_PREFIX "[Google/"
++#define WEEKLY_TODO_PREFIX "[WeeklyTasks/"
++
++static int ui_todo_is_google(const struct todo *todo)
++{
++	return todo && !strncmp(todo->mesg, GOOGLE_TODO_PREFIX,
++			       strlen(GOOGLE_TODO_PREFIX));
++}
++
++static int ui_todo_is_weekly(const struct todo *todo)
++{
++	return todo && !strncmp(todo->mesg, WEEKLY_TODO_PREFIX,
++			       strlen(WEEKLY_TODO_PREFIX));
++}
++
++static const char *ui_todo_google_message(const struct todo *todo)
++{
++	const char *end;
++
++	if (!ui_todo_is_google(todo))
++		return todo->mesg;
++
++	end = strchr(todo->mesg, ']');
++	return end && end[1] == ' ' ? end + 2 : todo->mesg;
++}
++
++static const char *ui_todo_weekly_message(const struct todo *todo)
++{
++	const char *end;
++
++	if (!ui_todo_is_weekly(todo))
++		return todo->mesg;
++
++	end = strchr(todo->mesg, ']');
++	return end && end[1] == ' ' ? end + 2 : todo->mesg;
++}
++
++static int ui_todo_weekly_day(const struct todo *todo)
++{
++	const char *day;
++
++	if (!ui_todo_is_weekly(todo))
++		return 0;
++
++	day = todo->mesg + strlen(WEEKLY_TODO_PREFIX);
++	return day[0] >= '1' && day[0] <= '7' ? day[0] - '0' : 0;
++}
++
++static struct todo *ui_todo_item(int n)
++{
++	return todo_get_item(n, ui_todo_view == TODO_HIDE_COMPLETED_VIEW);
++}
++
++static int ui_todo_weekly_starts_section(int n)
++{
++	struct todo *todo = ui_todo_item(n);
++	struct todo *previous = n > 0 ? ui_todo_item(n - 1) : NULL;
++
++	return ui_todo_is_weekly(todo) && !ui_todo_is_weekly(previous);
++}
++
++static int ui_todo_weekly_starts_day(int n)
++{
++	struct todo *todo = ui_todo_item(n);
++	struct todo *previous = n > 0 ? ui_todo_item(n - 1) : NULL;
++
++	return ui_todo_is_weekly(todo) &&
++	    (!ui_todo_is_weekly(previous) ||
++	     ui_todo_weekly_day(todo) != ui_todo_weekly_day(previous));
++}
++
++static char *ui_todo_weekday_name(int day)
++{
++	static char *names[] = {
++		"", "Monday", "Tuesday", "Wednesday", "Thursday",
++		"Friday", "Saturday", "Sunday"
++	};
++
++	return day >= 1 && day <= 7 ? _(names[day]) : _("Weekly");
++}
++
++static int ui_todo_first_google(void)
++{
++	int n;
++	struct todo *todo;
++
++	for (n = 0; (todo = todo_get_item(
++		     n, ui_todo_view == TODO_HIDE_COMPLETED_VIEW)); n++) {
++		if (ui_todo_is_google(todo))
++			return n;
++	}
++
++	return -1;
++}
++
+ static struct todo *ui_todo_selitem(void)
+ {
+ 	return todo_get_item(listbox_get_sel(&lb_todo),
+@@ -173,22 +268,59 @@ void ui_todo_draw(int n, WINDOW *win, int y, int hilt, void *cb_data)
+ {
+ 	llist_item_t *i = *((llist_item_t **)cb_data);
+ 	struct todo *todo = LLIST_TS_GET_DATA(i);
+-	char mark[] = { 0, 0, 0, 0 };
++	char mark[12] = { 0 };
+ 	int width = lb_todo.sw.w - 2;
+ 	char buf[width * UTF8_MAXLEN];
+ 	char *mesg;
+ 	int j;
++	int google;
++	int weekly;
++	int managed;
+ 
+ 	if (ui_todo_view == TODO_HIDE_COMPLETED_VIEW) {
+-		while (i && todo->completed) {
++		while (i && todo->completed && !ui_todo_is_weekly(todo)) {
+ 			i = i->next;
+ 			if (i)
+ 				todo = LLIST_TS_GET_DATA(i);
+ 		}
+ 	}
+ 
+-	mark[0] = todo->completed ? 'X' : (todo->id > 0 ? '0' + todo->id : 0);
+-	if (todo->note) {
++	google = ui_todo_is_google(todo);
++	weekly = ui_todo_is_weekly(todo);
++	managed = google || weekly;
++	if (weekly && ui_todo_weekly_starts_section(n)) {
++		char *heading = _("WeeklyTasks");
++		int heading_x = (width - utf8_strwidth(heading)) / 2;
++
++		custom_apply_attr(win, ATTR_HIGHEST);
++		mvwprintw(win, y++, MAX(0, heading_x), "%s", heading);
++		custom_remove_attr(win, ATTR_HIGHEST);
++	}
++	if (weekly && ui_todo_weekly_starts_day(n)) {
++		char *day = ui_todo_weekday_name(ui_todo_weekly_day(todo));
++
++		custom_apply_attr(win, ATTR_MIDDLE);
++		mvwprintw(win, y++, 2, "%s", day);
++		custom_remove_attr(win, ATTR_MIDDLE);
++	}
++	if (google && n == ui_todo_first_google()) {
++		char *heading = _("Google Tasks");
++		int heading_x = (width - utf8_strwidth(heading)) / 2;
++
++		custom_apply_attr(win, ATTR_HIGHEST);
++		mvwprintw(win, y++, MAX(0, heading_x), "%s", heading);
++		custom_remove_attr(win, ATTR_HIGHEST);
++	}
++
++	if (weekly) {
++		strcpy(mark, todo->completed ? "    [X] " : "    [ ] ");
++	} else if (google) {
++		strcpy(mark, "  • ");
++	} else {
++		mark[0] = todo->completed ? 'X' :
++		    (todo->id > 0 ? '0' + todo->id : 0);
++	}
++	if (!managed && todo->note) {
+ 		if (mark[0] == '\0') {
+ 			mark[0] = '>';
+ 			mark[1] = ' ';
+@@ -196,18 +328,19 @@ void ui_todo_draw(int n, WINDOW *win, int y, int hilt, void *cb_data)
+ 			mark[1] = '>';
+ 			mark[2] = ' ';
+ 		}
+-	} else if (mark[0] != '\0') {
++	} else if (!managed && mark[0] != '\0') {
+ 		mark[1] = '.';
+ 		mark[2] = ' ';
+ 	}
+-	width -= strlen(mark);
++	width -= utf8_strwidth(mark);
+ 
+ 	hilt = hilt && (wins_slctd() == TOD);
+ 
+ 	if (hilt)
+ 		custom_apply_attr(win, ATTR_HIGHEST);
+ 
+-	mesg = todo->mesg;
++	mesg = google ? (char *)ui_todo_google_message(todo) :
++	    weekly ? (char *)ui_todo_weekly_message(todo) : todo->mesg;
+ 	if (mesg[0] == '\0')
+ 		mesg = EMPTY_EVENT_DESC_DEFAULT;
+ 
+@@ -244,7 +377,15 @@ enum listbox_row_type ui_todo_row_type(int i, void *cb_data)
+ 
+ int ui_todo_height(int n, void *cb_data)
+ {
+-	return 1;
++	int height = 1;
++
++	if (n == ui_todo_first_google())
++		height++;
++	if (ui_todo_weekly_starts_section(n))
++		height++;
++	if (ui_todo_weekly_starts_day(n))
++		height++;
++	return height;
+ }
+ 
+ void ui_todo_load_items(void)
+@@ -256,7 +397,7 @@ void ui_todo_load_items(void)
+ 	LLIST_FOREACH(&todolist, i) {
+ 		struct todo *todo = LLIST_TS_GET_DATA(i);
+ 		if (ui_todo_view == TODO_HIDE_COMPLETED_VIEW &&
+-		    todo->completed)
++		    todo->completed && !ui_todo_is_weekly(todo))
+ 			continue;
+ 		n++;
+ 	}

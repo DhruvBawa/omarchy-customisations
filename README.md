@@ -14,3 +14,4 @@ I also use this project to put what I’ve learnt in my university modules into 
 - [Passive mode for OmarchyBuds](patches/omarchybuds/) — I changed the Bluetooth daemon to wait for my Galaxy Buds to connect so I can switch devices without it trying to reconnect.
 - [Touchpad dragging in Exposé](patches/window-overview/) — I can lift my finger to reposition it mid-drag and drop a window by lifting over a workspace.
 - [Clickable Herdr notifications](automation/herdr-notify/) — I can jump from a desktop alert to the agent pane that needs my attention.
+- [Weekly checklists in Calcurse](native/calcurse-pretty/) — I grouped recurring tasks by weekday so I can see what I’ve finished until the checklist resets on Monday.

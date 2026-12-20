@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "priority": 0,
+  "tasks": [
+    {"id": "plan", "weekday": 1, "title": "Plan the week"},
+    {"id": "review", "weekday": 5, "title": "Review open issues"}
+  ]
+}

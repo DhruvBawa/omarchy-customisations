@@ -1,0 +1,374 @@
+#!/usr/bin/env python3
+"""Materialize local calcurse tasks that reset at each ISO week."""
+
+from __future__ import annotations
+
+import argparse
+from datetime import datetime
+import fcntl
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import termios
+import time
+import tty
+from typing import Any
+
+
+WEEKDAYS = (
+    "",
+    "Monday",
+    "Tuesday",
+    "Wednesday",
+    "Thursday",
+    "Friday",
+    "Saturday",
+    "Sunday",
+)
+WEEKLY_RE = re.compile(
+    r"^\[(-?)([0-9]+)\]((?:>[0-9a-f]{40})? )"
+    r"\[WeeklyTasks/([1-7])-([^/\]]+)/([^\]]+)\] (.*)$"
+)
+
+
+class WeeklyTasksError(RuntimeError):
+    pass
+
+
+def home_path() -> Path:
+    return Path.home()
+
+
+def config_root() -> Path:
+    return Path(os.environ.get("XDG_CONFIG_HOME", home_path() / ".config")) / "calcurse"
+
+
+def data_root() -> Path:
+    return Path(os.environ.get("XDG_DATA_HOME", home_path() / ".local/share")) / "calcurse"
+
+
+def state_root() -> Path:
+    root = Path(os.environ.get("XDG_STATE_HOME", home_path() / ".local/state")) / "calcurse-weekly-tasks"
+    root.mkdir(mode=0o700, parents=True, exist_ok=True)
+    root.chmod(0o700)
+    return root
+
+
+def current_week() -> str:
+    iso = datetime.now().astimezone().isocalendar()
+    return f"{iso.year}-W{iso.week:02d}"
+
+
+def clean_line(value: Any) -> str:
+    return " ".join(str(value or "").replace("\t", " ").splitlines()).strip()
+
+
+def load_config() -> tuple[int, dict[str, dict[str, Any]]]:
+    path = config_root() / "weekly-tasks.json"
+    try:
+        config = json.loads(path.read_text(encoding="utf-8"))
+    except (FileNotFoundError, OSError, json.JSONDecodeError) as error:
+        raise WeeklyTasksError(f"Could not read {path}: {error}") from error
+
+    priority = config.get("priority", 0)
+    if not isinstance(priority, int) or not 0 <= priority <= 9:
+        raise WeeklyTasksError("WeeklyTasks priority must be an integer from 0 to 9.")
+
+    tasks: dict[str, dict[str, Any]] = {}
+    for raw in config.get("tasks", []):
+        task_id = clean_line(raw.get("id"))
+        title = clean_line(raw.get("title"))
+        weekday = raw.get("weekday")
+        if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", task_id):
+            raise WeeklyTasksError(f"Invalid WeeklyTasks id: {task_id!r}")
+        if task_id in tasks:
+            raise WeeklyTasksError(f"Duplicate WeeklyTasks id: {task_id}")
+        if not isinstance(weekday, int) or not 1 <= weekday <= 7:
+            raise WeeklyTasksError(f"Invalid weekday for {task_id}; use 1 (Monday) through 7 (Sunday).")
+        if not title:
+            raise WeeklyTasksError(f"WeeklyTasks title is empty for {task_id}.")
+        tasks[task_id] = {"id": task_id, "weekday": weekday, "title": title}
+    return priority, tasks
+
+
+def canonical_line(task: dict[str, Any], priority: int, completed: bool, note: str = "") -> str:
+    weekday = task["weekday"]
+    sign = "-" if completed else ""
+    prefix = f"[WeeklyTasks/{weekday}-{WEEKDAYS[weekday]}/{task['id']}]"
+    return f"[{sign}{priority}]{note}{prefix} {task['title']}"
+
+
+def save_text_atomic(path: Path, text: str) -> None:
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    descriptor, temporary_name = tempfile.mkstemp(prefix=f".{path.name}.weekly.", dir=path.parent)
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as output:
+            output.write(text)
+        mode = path.stat().st_mode & 0o777 if path.exists() else 0o600
+        os.chmod(temporary_name, mode)
+        os.replace(temporary_name, path)
+    finally:
+        try:
+            os.unlink(temporary_name)
+        except FileNotFoundError:
+            pass
+
+
+def parse_weekday(value: str) -> int:
+    normalized = clean_line(value).lower()
+    aliases = {
+        "mon": 1,
+        "monday": 1,
+        "tue": 2,
+        "tues": 2,
+        "tuesday": 2,
+        "wed": 3,
+        "wednesday": 3,
+        "thu": 4,
+        "thur": 4,
+        "thurs": 4,
+        "thursday": 4,
+        "fri": 5,
+        "friday": 5,
+        "sat": 6,
+        "saturday": 6,
+        "sun": 7,
+        "sunday": 7,
+    }
+    if normalized in {str(day) for day in range(1, 8)}:
+        return int(normalized)
+    return aliases.get(normalized, 0)
+
+
+def unique_task_id(title: str, existing: set[str]) -> str:
+    base = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")
+    base = (base or "weekly-task")[:56].rstrip("-")
+    candidate = base
+    suffix = 2
+    while candidate in existing:
+        ending = f"-{suffix}"
+        candidate = f"{base[:64 - len(ending)].rstrip('-')}{ending}"
+        suffix += 1
+    return candidate
+
+
+def prompt_value(prompt: str) -> str | None:
+    """Read an editable line, returning immediately when Escape is pressed."""
+    descriptor = sys.stdin.fileno()
+    previous = termios.tcgetattr(descriptor)
+    characters: list[str] = []
+    sys.stdout.write(prompt)
+    sys.stdout.flush()
+    try:
+        tty.setcbreak(descriptor)
+        while True:
+            character = sys.stdin.read(1)
+            if character == "\x1b":
+                sys.stdout.write("\n")
+                sys.stdout.flush()
+                return None
+            if character in ("\r", "\n"):
+                sys.stdout.write("\n")
+                sys.stdout.flush()
+                return "".join(characters)
+            if character in ("\x7f", "\b"):
+                if characters:
+                    characters.pop()
+                    sys.stdout.write("\b \b")
+                    sys.stdout.flush()
+                continue
+            if character == "\x03":
+                raise KeyboardInterrupt
+            if character == "\x04" and not characters:
+                sys.stdout.write("\n")
+                sys.stdout.flush()
+                return None
+            if character.isprintable():
+                characters.append(character)
+                sys.stdout.write(character)
+                sys.stdout.flush()
+    finally:
+        termios.tcsetattr(descriptor, termios.TCSADRAIN, previous)
+
+
+def add_task() -> None:
+    if not sys.stdin.isatty():
+        raise WeeklyTasksError("Adding a WeeklyTasks item needs an interactive terminal.")
+
+    config_path = config_root() / "weekly-tasks.json"
+    priority, configured = load_config()
+    try:
+        config = json.loads(config_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as error:
+        raise WeeklyTasksError(f"Could not read {config_path}: {error}") from error
+
+    print("\nWeeklyTasks — add a repeating local task")
+    print("1 Monday  2 Tuesday  3 Wednesday  4 Thursday")
+    print("5 Friday  6 Saturday  7 Sunday")
+    try:
+        weekday_value = prompt_value("\nDay [1-7 or name] (Esc cancels): ")
+        if weekday_value is None:
+            print("Cancelled.")
+            return
+        weekday = parse_weekday(weekday_value)
+        if not weekday:
+            raise WeeklyTasksError("Choose a day from Monday through Sunday.")
+        title_value = prompt_value("Task name (Esc cancels): ")
+        if title_value is None:
+            print("Cancelled.")
+            return
+        title = clean_line(title_value)
+    except (EOFError, KeyboardInterrupt):
+        print("\nCancelled.")
+        return
+
+    if not title:
+        raise WeeklyTasksError("Task name cannot be empty.")
+
+    tasks = config.get("tasks")
+    if not isinstance(tasks, list):
+        raise WeeklyTasksError("WeeklyTasks configuration has an invalid tasks list.")
+    task_id = unique_task_id(title, set(configured))
+    tasks.append({"id": task_id, "weekday": weekday, "title": title})
+    config["version"] = config.get("version", 1)
+    config["priority"] = priority
+    save_text_atomic(config_path, json.dumps(config, indent=2) + "\n")
+    config_path.chmod(0o600)
+    refresh("save")
+    print(f"\nAdded for every {WEEKDAYS[weekday]}: {title}")
+
+
+def request_reload() -> None:
+    tmux = shutil.which("tmux")
+    if not tmux:
+        return
+    socket_name = os.environ.get("CALCURSE_WEEKLY_TASKS_TMUX_SOCKET", "calcurse-popup")
+    try:
+        panes = subprocess.run(
+            [tmux, "-L", socket_name, "list-panes", "-a", "-F", "#{pane_id}"],
+            capture_output=True,
+            text=True,
+            timeout=3,
+            check=False,
+        )
+        for pane in panes.stdout.splitlines():
+            if pane.startswith("%"):
+                subprocess.run(
+                    [tmux, "-L", socket_name, "send-keys", "-t", pane, "R"],
+                    timeout=3,
+                    check=False,
+                )
+                time.sleep(0.2)
+                subprocess.run(
+                    [tmux, "-L", socket_name, "send-keys", "-t", pane, "C-r"],
+                    timeout=3,
+                    check=False,
+                )
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
+def refresh(context: str) -> tuple[int, int]:
+    priority, configured = load_config()
+    state_dir = state_root()
+    lock = (state_dir / "refresh.lock").open("a+")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError as error:
+        raise WeeklyTasksError("Another WeeklyTasks refresh is already running.") from error
+
+    state_path = state_dir / "state.json"
+    try:
+        state = json.loads(state_path.read_text(encoding="utf-8"))
+    except (FileNotFoundError, OSError, json.JSONDecodeError):
+        state = {}
+    week = current_week()
+    previous_week = str(state.get("week") or "")
+    reset = bool(previous_week and previous_week != week)
+
+    todo_path = data_root() / "todo"
+    try:
+        lines = todo_path.read_text(encoding="utf-8").splitlines()
+    except FileNotFoundError:
+        lines = []
+
+    output: list[str] = []
+    seen: set[str] = set()
+    reset_count = 0
+    for line in lines:
+        match = WEEKLY_RE.match(line)
+        if not match:
+            output.append(line)
+            continue
+
+        task_id = match.group(6)
+        completed = bool(match.group(1))
+        note = match.group(3) or " "
+        task = configured.get(task_id)
+        if task and task_id not in seen:
+            if reset and completed:
+                completed = False
+                reset_count += 1
+            output.append(canonical_line(task, priority, completed, note))
+            seen.add(task_id)
+        elif task_id not in configured:
+            # Preserve future manually managed WeeklyTasks entries and reset
+            # their completion status at the same weekly boundary.
+            if reset and completed:
+                line = line.replace("[-", "[", 1)
+                reset_count += 1
+            output.append(line)
+
+    added = 0
+    for task_id, task in configured.items():
+        if task_id not in seen:
+            output.append(canonical_line(task, priority, False, " "))
+            added += 1
+
+    old_text = "\n".join(lines) + ("\n" if lines else "")
+    new_text = "\n".join(output) + ("\n" if output else "")
+    if new_text != old_text:
+        backups = state_dir / "backups"
+        backups.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if todo_path.exists():
+            backup = backups / f"todo.{int(time.time())}.{os.getpid()}"
+            shutil.copy2(todo_path, backup)
+            backup.chmod(0o600)
+            for stale in sorted(backups.glob("todo.*"), key=lambda item: item.stat().st_mtime, reverse=True)[5:]:
+                stale.unlink(missing_ok=True)
+        save_text_atomic(todo_path, new_text)
+
+    state = {"version": 1, "week": week, "refreshed_at": int(time.time())}
+    save_text_atomic(state_path, json.dumps(state, indent=2, sort_keys=True) + "\n")
+    state_path.chmod(0o600)
+    if new_text != old_text:
+        request_reload()
+    if context == "manual":
+        print(f"WeeklyTasks refreshed for {week}: {added} added, {reset_count} reset.")
+    return added, reset_count
+
+
+def main() -> int:
+    os.umask(0o077)
+    parser = argparse.ArgumentParser(description="Maintain local weekly calcurse tasks.")
+    parser.add_argument("command", nargs="?", default="refresh", choices=("refresh", "add"))
+    parser.add_argument("--context", choices=("manual", "startup", "save", "timer"), default="manual")
+    arguments = parser.parse_args()
+    try:
+        if arguments.command == "add":
+            add_task()
+        else:
+            refresh(arguments.context)
+        return 0
+    except WeeklyTasksError as error:
+        print(str(error), file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

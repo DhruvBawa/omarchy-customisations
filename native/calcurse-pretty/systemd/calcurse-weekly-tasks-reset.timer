@@ -1,0 +1,11 @@
+[Unit]
+Description=Reset calcurse WeeklyTasks every Monday at midnight
+
+[Timer]
+OnCalendar=Mon *-*-* 00:00:00
+Persistent=true
+AccuracySec=1s
+Unit=calcurse-weekly-tasks-reset.service
+
+[Install]
+WantedBy=timers.target

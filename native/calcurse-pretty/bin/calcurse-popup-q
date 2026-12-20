@@ -1,0 +1,14 @@
+#!/bin/bash
+
+set -u
+
+pane="${1:?missing tmux pane}"
+
+# Calcurse shows "Q Quit" in its normal command bar. Text-entry prompts
+# replace that bar, so lowercase q must be forwarded as ordinary text there.
+if screen="$(tmux -L calcurse-popup capture-pane -p -t "$pane" -S -5 2>/dev/null)" &&
+   [[ "$screen" =~ (^|[[:space:]])Q[[:space:]]+Quit([[:space:]]|$) ]]; then
+  hyprctl dispatch 'hl.dsp.workspace.toggle_special("calendar")' >/dev/null
+else
+  tmux -L calcurse-popup send-keys -l -t "$pane" q
+fi
