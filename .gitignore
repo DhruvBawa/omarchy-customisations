@@ -1,0 +1,62 @@
+# Local settings and credentials
+.env
+.env.*
+!.env.example
+*.local
+*.local.*
+credentials.json
+client_secret*.json
+token.json
+token_cache.json
+*.key
+*.pem
+*.p12
+*.pfx
+/secrets/
+/private/
+
+# Runtime data and personal calendar files
+*.log
+*.pid
+*.sqlite*
+*.db
+*.ics
+.cache/
+weekly-tasks.json
+calendar-sync.json
+
+# Backups and editor files
+/backups/
+*.bak
+*.bak.*
+*~
+*.swp
+*.swo
+*.tmp
+*.tar.zst
+.DS_Store
+
+# Native builds and generated files
+build/
+build-*/
+cmake-build-*/
+target/
+CMakeFiles/
+CMakeCache.txt
+compile_commands.json
+.qmake.stash
+*.o
+*.a
+*.so
+*.so.*
+*.qmlc
+
+# Python and JavaScript tooling
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.coverage
+node_modules/
