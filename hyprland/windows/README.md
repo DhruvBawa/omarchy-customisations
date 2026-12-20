@@ -1,6 +1,6 @@
 # Hyprland window rules
 
-I open Yazi in a centred 900 × 600 floating terminal. My [rules](rules.lua) match the window class `org.omarchy.yazi` so other terminals keep their usual layout. I disable shadows on other windows and leave Yazi’s shadow to my appearance settings.
+I open Yazi in a centred 900 × 600 floating terminal. My [rules](rules.lua) match the window class `org.omarchy.yazi` so other terminals keep their usual layout. I disable shadows on other windows and leave Yazi’s shadow to my [appearance settings](../appearance/).
 
 Omarchy already floats OmaCalc. I set its size to 400 × 568 and its opacity to 80% whether it has focus or not. To keep it below my bar, I place it 46 pixels from the top. Hyprland evaluates `monitor_w - window_w - 20` when the window opens, leaving a 20-pixel gap on the right.
 

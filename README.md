@@ -22,3 +22,4 @@ I also use this project to put what I’ve learnt in my university modules into 
 - [Lock screen dashboard](plugins/dhruv.lock/) — I added a clock, battery and network indicators, and an optional list of my next six Calcurse tasks.
 - [Hyprland keybindings and gestures](hyprland/input/) — I use H and L to move between windows and workspaces, hold F10 to dictate and swipe up with three fingers to open Exposé.
 - [Hyprland window rules](hyprland/windows/) — I centre Yazi and keep OmaCalc 20 pixels from the right edge, regardless of monitor width.
+- [Hyprland appearance](hyprland/appearance/) — I use tighter gaps, rounded corners and a small change in opacity to distinguish the focused window without borders.
