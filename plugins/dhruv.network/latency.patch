@@ -1,0 +1,39 @@
+--- a/Panel.qml
++++ b/Panel.qml
+@@ -49,4 +49,5 @@
+   property real internetPingLatency: -1
+   property int internetPingPacketLoss: 0
++  readonly property string networkStatusCommand: Quickshell.env("HOME") + "/.config/omarchy/plugins/dhruv.network/network-status"
+   readonly property int pingHistoryWindow: 24
+   readonly property int pingAverageWindow: 5
+@@ -1097,5 +1098,5 @@
+   Process {
+     id: detailsProc
+-    command: ["omarchy-network-status", "--verbose"]
++    command: [root.networkStatusCommand, "--verbose"]
+     stdout: StdioCollector {
+       waitForEnd: true
+--- a/manifest.json
++++ b/manifest.json
+@@ -1,6 +1,6 @@
+ {
+   "schemaVersion": 1,
+-  "id": "omarchy.network",
+-  "name": "Network",
++  "id": "dhruv.network",
++  "name": "My Network",
+   "version": "1.0.0",
+   "author": "Omarchy",
+@@ -13,8 +13,11 @@
+   },
+   "barWidget": {
+-    "displayName": "Network",
++    "displayName": "My Network",
+     "description": "Wi-Fi list and connection state",
+     "category": "Network",
+     "allowMultiple": false
++  },
++  "omarchy": {
++    "clonedFrom": "omarchy.network"
+   }
+ }

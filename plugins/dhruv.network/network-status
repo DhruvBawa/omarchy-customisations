@@ -1,0 +1,60 @@
+#!/bin/bash
+
+# Preserve Omarchy's native Cloudflare ICMP latency when the network permits
+# it. Some networks selectively filter public probes, so race a Google ICMP
+# probe alongside it and finally use TCP connection time as a fallback.
+
+set -uo pipefail
+
+stock_status=${OMARCHY_STOCK_STATUS:-/usr/share/omarchy/bin/omarchy-network-status}
+
+if [[ ${1:-} != "--verbose" ]]; then
+  exec "$stock_status" "$@"
+fi
+
+icmp_latency_ms() {
+  local host=$1
+
+  LC_ALL=C ping -n -c 1 -W 1 "$host" 2>/dev/null |
+    awk -F'time[=<]' '/time[=<]/ { split($2, parts, " "); print parts[1]; exit }'
+}
+
+tcp_latency_ms() {
+  local url seconds
+
+  for url in \
+    https://connectivitycheck.gstatic.com/generate_204 \
+    https://1.1.1.1/cdn-cgi/trace; do
+    if seconds=$(LC_ALL=C curl -4 --silent --show-error --output /dev/null \
+      --write-out '%{time_connect}' --connect-timeout 1 --max-time 2 \
+      "$url" 2>/dev/null); then
+      LC_ALL=C awk -v value="$seconds" \
+        'BEGIN { if (value + 0 > 0) printf "%.2f", value * 1000 }'
+      return
+    fi
+  done
+}
+
+# Run the alternative ICMP probe in parallel so a filtered target adds no
+# extra one-second delay beyond the stock status command's own timeout.
+alternative_file=$(mktemp) || exit 1
+trap 'rm -f -- "$alternative_file"' EXIT
+icmp_latency_ms 8.8.8.8 >"$alternative_file" &
+alternative_pid=$!
+
+status=$("$stock_status" --verbose)
+result=$?
+wait "$alternative_pid" || true
+
+if (( result != 0 )) || ! grep -q $'^internet_ping_ms\t$' <<<"$status"; then
+  [[ -z $status ]] || printf '%s\n' "$status"
+  exit "$result"
+fi
+
+latency=$(cat "$alternative_file")
+[[ -n $latency ]] || latency=$(tcp_latency_ms)
+
+awk -F '\t' -v OFS='\t' -v latency="$latency" '
+  $1 == "internet_ping_ms" && $2 == "" { $2 = latency }
+  { print }
+' <<<"$status"

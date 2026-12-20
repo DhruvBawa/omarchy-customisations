@@ -15,3 +15,4 @@ I also use this project to put what I’ve learnt in my university modules into 
 - [Touchpad dragging in Exposé](patches/window-overview/) — I can lift my finger to reposition it mid-drag and drop a window by lifting over a workspace.
 - [Clickable Herdr notifications](automation/herdr-notify/) — I can jump from a desktop alert to the agent pane that needs my attention.
 - [Weekly checklists in Calcurse](native/calcurse-pretty/) — I grouped recurring tasks by weekday so I can see what I’ve finished until the checklist resets on Monday.
+- [Network latency fallback](plugins/dhruv.network/) — I added a second ping target and a TCP fallback so the panel can still show a reading when a network filters ping requests.
