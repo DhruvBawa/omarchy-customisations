@@ -1,0 +1,194 @@
+diff --git a/README.md b/README.md
+index c51a3f3..cb3a79d 100644
+--- a/README.md
++++ b/README.md
+@@ -44,6 +44,11 @@ and coloured model ids.
+ The daemon picks the connected pair, then any identified Galaxy Buds. Pass
+ `--device <MAC>` if more than one pair is paired.
+ 
++The installed service runs the daemon with `--passive`: it opens the Samsung
++control channel only after the Buds are already connected to this machine and
++does not reclaim them after they disconnect. Remove `--passive` from the user
++service only if automatic connection and reconnection are wanted.
++
+ ## What it shows
+ 
+ - **Battery** for the left bud, the right bud and the case, each with a
+diff --git a/daemon/README.md b/daemon/README.md
+index f36512b..3de0a14 100644
+--- a/daemon/README.md
++++ b/daemon/README.md
+@@ -55,6 +55,11 @@ panel). `galaxybudsd` looks for a paired device advertising a Galaxy Buds
+ SPP UUID or coloured model id, and needs no further configuration; pass
+ `--device <MAC>` to skip discovery or to pick among several pairs.
+ 
++The installed service passes `--passive`. In passive mode the daemon waits
++until the Buds are already connected to this machine before opening its SPP
++control channel, and returns to waiting after they disconnect. Run the daemon
++without `--passive` only when automatic connection and reconnection are wanted.
++
+ ## Running by hand
+ 
+ ```bash
+diff --git a/daemon/galaxybudsd.service b/daemon/galaxybudsd.service
+index d2bbcf5..8a405b0 100644
+--- a/daemon/galaxybudsd.service
++++ b/daemon/galaxybudsd.service
+@@ -7,7 +7,7 @@ PartOf=graphical-session.target
+ [Service]
+ Type=simple
+ Environment=RUST_LOG=warn
+-ExecStart=%h/.local/bin/galaxybudsd
++ExecStart=%h/.local/bin/galaxybudsd --passive
+ Restart=on-failure
+ RestartSec=5
+ 
+diff --git a/daemon/galaxybudsd/src/main.rs b/daemon/galaxybudsd/src/main.rs
+index c233dd4..1bfae09 100644
+--- a/daemon/galaxybudsd/src/main.rs
++++ b/daemon/galaxybudsd/src/main.rs
+@@ -28,6 +28,11 @@ struct Args {
+     /// if unspecified).
+     #[arg(short, long)]
+     device: Option<String>,
++
++    /// Wait until BlueZ reports the Buds connected before opening the control
++    /// channel.
++    #[arg(long)]
++    passive: bool,
+ }
+ 
+ #[tokio::main]
+@@ -67,6 +72,7 @@ async fn main() -> Result<()> {
+         status.clone(),
+         cmd_rx,
+         writer.clone(),
++        args.passive,
+     );
+     let control_task = control_socket::serve(
+         socket_path.clone(),
+diff --git a/daemon/galaxybudsd/src/spp_link.rs b/daemon/galaxybudsd/src/spp_link.rs
+index 9428a8a..35e915f 100644
+--- a/daemon/galaxybudsd/src/spp_link.rs
++++ b/daemon/galaxybudsd/src/spp_link.rs
+@@ -29,8 +29,7 @@ pub enum Command {
+     SetSeamless(bool),
+ }
+ 
+-/// Runs forever: connect, serve, and on any disconnect wait briefly and try
+-/// again.
++/// Passive mode must never initiate the whole-device Bluetooth connection.
+ pub async fn run(
+     session: Session,
+     addr: Address,
+@@ -38,6 +37,7 @@ pub async fn run(
+     status: Arc<Mutex<Status>>,
+     commands: mpsc::Receiver<Command>,
+     writer: StatusWriter,
++    passive: bool,
+ ) -> Result<()> {
+     let adapter = session.default_adapter().await?;
+     let dev = adapter.device(addr)?;
+@@ -51,15 +51,23 @@ pub async fn run(
+             writer.publish(&st).await;
+         }
+ 
+-        match run_once(&session, &dev, model, &status, &commands, &writer).await {
++        if passive {
++            wait_until_connected(&dev).await;
++        }
++
++        match run_once(&session, &dev, model, &status, &commands, &writer, !passive).await {
++            Ok(()) if passive => tracing::warn!("spp session ended; returning to passive wait"),
++            Err(err) if passive => {
++                tracing::warn!(error = ?err, "spp session failed; returning to passive wait")
++            }
+             Ok(()) => tracing::warn!("spp session ended, reconnecting"),
+             Err(err) => tracing::warn!(error = ?err, "spp session failed, reconnecting"),
+         }
+ 
+         {
+-            let still_paired = dev.is_connected().await.unwrap_or(false);
+             let mut st = status.lock().await;
+-            st.connected = still_paired;
++            // An audio connection does not prove the SPP control link survived.
++            st.connected = false;
+             writer.publish(&st).await;
+         }
+ 
+@@ -67,6 +75,14 @@ pub async fn run(
+     }
+ }
+ 
++async fn wait_until_connected(dev: &Device) {
++    tracing::info!("passive mode waiting for the Galaxy Buds to connect");
++    while !dev.is_connected().await.unwrap_or(false) {
++        tokio::time::sleep(Duration::from_millis(1500)).await;
++    }
++    tracing::info!("Galaxy Buds connected; opening the SPP profile");
++}
++
+ async fn run_once(
+     session: &Session,
+     dev: &Device,
+@@ -74,12 +90,13 @@ async fn run_once(
+     status: &Arc<Mutex<Status>>,
+     commands: &Arc<Mutex<mpsc::Receiver<Command>>>,
+     writer: &StatusWriter,
++    connect_device: bool,
+ ) -> Result<()> {
+     tracing::info!(
+         model = model.slug(),
+         "connecting to Galaxy Buds SPP profile"
+     );
+-    let mut stream = connect_spp_rfcomm(session, dev, model).await?;
++    let mut stream = connect_spp_rfcomm(session, dev, model, connect_device).await?;
+     tracing::info!("SPP profile connected");
+ 
+     {
+@@ -102,6 +119,7 @@ async fn run_once(
+                 drop(commands);
+                 match cmd {
+                     Some(Command::SetAnc(mode)) => {
++                        tracing::debug!(mode, "sending listening mode");
+                         let Some(anc) = AncMode::from_wire(mode) else {
+                             tracing::warn!(mode, "refusing to send unknown anc mode");
+                             continue;
+@@ -163,8 +181,16 @@ fn spp_uuid_candidates(model: Model) -> Vec<&'static str> {
+     uuids
+ }
+ 
+-async fn connect_spp_rfcomm(session: &Session, dev: &Device, model: Model) -> Result<Stream> {
++async fn connect_spp_rfcomm(
++    session: &Session,
++    dev: &Device,
++    model: Model,
++    connect_device: bool,
++) -> Result<Stream> {
+     if !dev.is_connected().await.unwrap_or(false) {
++        if !connect_device {
++            anyhow::bail!("Galaxy Buds disconnected before the SPP profile opened");
++        }
+         match tokio::time::timeout(Duration::from_secs(5), dev.connect()).await {
+             Ok(Ok(())) => tracing::debug!("bluez connect succeeded"),
+             Ok(Err(err)) => tracing::warn!(error = ?err, "bluez connect failed, trying spp anyway"),
+@@ -173,6 +199,9 @@ async fn connect_spp_rfcomm(session: &Session, dev: &Device, model: Model) -> Re
+     }
+ 
+     for uuid_str in spp_uuid_candidates(model) {
++        if !connect_device && !dev.is_connected().await.unwrap_or(false) {
++            anyhow::bail!("Galaxy Buds disconnected while the SPP profile was opening");
++        }
+         match tokio::time::timeout(
+             Duration::from_secs(6),
+             connect_via_profile(session, dev, uuid_str),
+@@ -194,6 +223,9 @@ async fn connect_spp_rfcomm(session: &Session, dev: &Device, model: Model) -> Re
+     // profile UUID. Galaxy Buds typically bind the manager channel on 1 or 2.
+     let addr = dev.address();
+     for channel in [1u8, 2, 3, 4, 5, 8] {
++        if !connect_device && !dev.is_connected().await.unwrap_or(false) {
++            anyhow::bail!("Galaxy Buds disconnected while the RFCOMM channel was opening");
++        }
+         let sa = bluer::rfcomm::SocketAddr::new(addr, channel);
+         match tokio::time::timeout(Duration::from_secs(3), Stream::connect(sa)).await {
+             Ok(Ok(stream)) => {
