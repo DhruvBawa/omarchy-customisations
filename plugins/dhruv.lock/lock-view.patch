@@ -1,0 +1,72 @@
+--- a/LockView.qml
++++ b/LockView.qml
+@@ -25,7 +25,7 @@
+ 
+   readonly property string placeholderText: Commons.I18n.t("lock.enterPassword")
+-  readonly property int fieldWidth: 381
+-  readonly property int fieldHeight: 67
+-  readonly property int outlineThickness: 3
++  readonly property int fieldWidth: Math.min(410, Math.max(1, width - 48))
++  readonly property int fieldHeight: 60
++  readonly property int outlineThickness: errorState ? 2 : 1
+   readonly property int fieldFontSize: Math.round(Style.font.heading * 1.125)
+   readonly property int passwordDotFontSize: Math.round(Style.font.heading * 1.33)
+@@ -144,8 +144,24 @@
+       autoPaddingEnabled: false
+       blurEnabled: root.loadBackground && wallpaper.ready
+-      blur: 1.0
+-      blurMax: 128
+-      blurMultiplier: 1.25
+-      contrast: -0.08
++      blur: 0.32
++      blurMax: 64
++      blurMultiplier: 0.9
++      contrast: 0.02
++      saturation: -0.12
++    }
++
++    Rectangle {
++      anchors.fill: parent
++      color: Qt.rgba(0, 0, 0, 0.38)
++    }
++
++    LockStatus {
++      anchors.fill: parent
++      running: root.loadBackground
++      fingerprintConfigured: root.fingerprintConfigured
++      fingerprintUnavailable: root.fingerprintUnavailable
++      fieldWidth: root.fieldWidth
++      fieldTop: inputField.y
++      fieldBottom: inputField.y + inputField.height
+     }
+ 
+@@ -162,7 +178,8 @@
+       height: root.fieldHeight
+       anchors.centerIn: parent
+-      color: Commons.Color.lock.background
++      anchors.verticalCenterOffset: parent.height >= 480 ? 85 : 0
++      color: Qt.rgba(0.05, 0.06, 0.07, 0.82)
+       borderSpec: root.inputBorderSpec
+-      radius: Style.cornerRadius
++      radius: 16
+       clip: true
+ 
+--- a/manifest.json
++++ b/manifest.json
+@@ -1,6 +1,6 @@
+ {
+   "schemaVersion": 1,
+-  "id": "omarchy.lock",
+-  "name": "Lock Screen",
++  "id": "dhruv.lock",
++  "name": "My Lock Screen",
+   "version": "1.0.0",
+   "author": "Omarchy",
+@@ -9,5 +9,6 @@
+     "capabilities": [
+       "authentication"
+-    ]
++    ],
++    "clonedFrom": "omarchy.lock"
+   },
+   "kinds": [

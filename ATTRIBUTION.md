@@ -4,7 +4,7 @@ These are the projects I’ve customised on my machine. The revisions below iden
 
 | Project | Local changes | Upstream baseline | Licence |
 | --- | --- | --- | --- |
-| [Omarchy](https://github.com/omacom/omarchy) | [Network latency fallback](plugins/dhruv.network/), [separate Codex usage](plugins/dhruv.agents/), [chat notification focus](plugins/dhruv.notifications/), [workspace app icons](plugins/dhruv.workspaces/), Hyprland settings and automation hooks | Installed package 4.6.1-1 | MIT |
+| [Omarchy](https://github.com/omacom/omarchy) | [Network latency fallback](plugins/dhruv.network/), [separate Codex usage](plugins/dhruv.agents/), [chat notification focus](plugins/dhruv.notifications/), [workspace app icons](plugins/dhruv.workspaces/), [lock screen dashboard](plugins/dhruv.lock/), Hyprland settings and automation hooks | Installed package 4.6.1-1 | MIT |
 | [slurp](https://github.com/emersion/slurp) | Right-click window selection and accidental-click handling | [fc921b6](https://github.com/emersion/slurp/commit/fc921b603ee02afff42aba9eb073e82fab900048) | MIT · © 2018 emersion |
 | [Folio](https://github.com/omacom/folio) | [Vim-style file navigation and keyboard tests](native/folio-vim-navigation/) | [e759cc9](https://github.com/omacom/folio/commit/e759cc99ce18edfa1c59a0c206d8f160019fb20c) | MIT · © 2026 David Heinemeier Hansson |
 | [Calcurse](https://github.com/lfos/calcurse) | [Task groups, weekly checklists and popup shortcuts](native/calcurse-pretty/) | [68cab14](https://github.com/lfos/calcurse/commit/68cab1481452a5735c776cf0df9a8d4fab0af3fa) | BSD-2-Clause · © 2004–2023 calcurse Development Team |
