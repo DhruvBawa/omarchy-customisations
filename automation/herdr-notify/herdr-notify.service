@@ -1,0 +1,12 @@
+[Unit]
+Description=Clickable Herdr agent notifications
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+ExecStart=/usr/bin/python3 %h/.local/lib/herdr-notify/herdr_notify.py watch
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=graphical-session.target
