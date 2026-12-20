@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+# Switch only the internal panel. Leave the saved monitor layout alone.
+set -uo pipefail
+readonly panel=eDP-1
+readonly resolution=2880x1800
+readonly ac_rate=120
+readonly battery_rate=60
+
+apply_refresh_rate() {
+    local rate power monitors current target result
+    if omarchy-power-present; then
+        rate=$ac_rate
+        power=external
+    else
+        [[ $? == 1 ]] || return 1
+        rate=$battery_rate
+        power=battery
+    fi
+
+    monitors=$(hyprctl monitors -j) || return 1
+    # Ignore a closed laptop and never change a manually selected resolution.
+    current=$(jq -r --arg panel "$panel" --arg size "$resolution" '
+        .[] | select(.name == $panel and .disabled != true)
+        | select("\(.width)x\(.height)" == $size)
+        | .refreshRate | numbers
+    ' <<<"$monitors") || return 1
+    if [[ -z $current ]]; then
+        echo "$panel inactive or using another resolution, skipping" >&2
+        return 0
+    fi
+
+    target="$resolution@$rate"
+    if ! jq -e --arg panel "$panel" --arg target "$target" '
+        .[] | select(.name == $panel)
+        | any(.availableModes[]; sub("(\\.0+)?Hz$"; "") == $target)
+    ' <<<"$monitors" >/dev/null; then
+        echo "$panel does not advertise $target" >&2
+        return 1
+    fi
+
+    if [[ $mode == --check ]]; then
+        printf '%s on %s power: %s Hz now, target %s Hz\n' "$panel" "$power" "$current" "$rate"
+        return 0
+    fi
+    jq -e --argjson rate "$rate" '(. - $rate | fabs) < 0.5' <<<"$current" >/dev/null && return 0
+
+    # Update just the mode on the existing rule. Both values are local constants.
+    result=$(hyprctl eval "hl.monitor({ output = \"$panel\", mode = \"$target\" })") || return 1
+    [[ -z $result || $result == ok ]] || { echo "$result" >&2; return 1; }
+}
+
+mode=${1:---check}
+case "$mode" in
+    --check|--once|--watch) ;;
+    *) echo "Usage: $0 [--check|--once|--watch]" >&2; exit 2 ;;
+esac
+if [[ $mode != --watch ]]; then
+    apply_refresh_rate
+    exit $?
+fi
+
+# Only one watcher per login, even after a compositor restart.
+command -v upower >/dev/null || exit 1
+exec 9>"${XDG_RUNTIME_DIR:?}/omarchy-refresh-rate.lock" || exit 1
+flock -n -E 75 9 || { result=$?; [[ $result == 75 ]] && exit 0; exit "$result"; }
+while true; do
+    apply_refresh_rate
+    while IFS= read -r event; do
+        apply_refresh_rate
+    done < <(upower --monitor 9>&-)
+    # Recheck power after reconnecting in case an event was missed.
+    sleep 2
+done

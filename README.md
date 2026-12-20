@@ -23,3 +23,4 @@ I also use this project to put what I’ve learnt in my university modules into 
 - [Hyprland keybindings and gestures](hyprland/input/) — I use H and L to move between windows and workspaces, hold F10 to dictate and swipe up with three fingers to open Exposé.
 - [Hyprland window rules](hyprland/windows/) — I centre Yazi and keep OmaCalc 20 pixels from the right edge, regardless of monitor width.
 - [Hyprland appearance](hyprland/appearance/) — I use tighter gaps, rounded corners and a small change in opacity to distinguish the focused window without borders.
+- [Power-aware refresh rate](hyprland/refresh-rate/) — I wrote a Bash watcher to switch my laptop display between 120 Hz on external power and 60 Hz on battery.
