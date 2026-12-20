@@ -1,0 +1,60 @@
+diff --git a/main.c b/main.c
+index 135c98a..bebedf1 100644
+--- a/main.c
++++ b/main.c
+@@ -246,15 +246,47 @@ static void pointer_handle_button(void *data, struct wl_pointer *wl_pointer,
+ 		return;
+ 	}
+ 
+-	seat->button_state = button_state;
+-
+-	switch (button_state) {
+-	case WL_POINTER_BUTTON_STATE_PRESSED:
++	struct slurp_state *state = seat->state;
++	/* Right click always selects the hovered window/monitor rectangle. */
++	if (button == BTN_RIGHT) {
++		if (button_state == WL_POINTER_BUTTON_STATE_PRESSED) {
++			seat_update_selection(seat);
++			if (seat->pointer_selection.has_selection) {
++				state->result = seat->pointer_selection.selection;
++				state->running = false;
++			}
++		}
++		return;
++	}
++	if (button != BTN_LEFT) {
++		return;
++	}
++	if (state->single_point || state->restrict_selection) {
++		seat->button_state = button_state;
++		if (button_state == WL_POINTER_BUTTON_STATE_PRESSED) {
++			handle_selection_start(seat, &seat->pointer_selection);
++		}
++		return;
++	}
++	if (button_state == WL_POINTER_BUTTON_STATE_PRESSED) {
++		seat_set_outputs_dirty(seat);
++		seat->button_state = button_state;
++		/* Do not retain the hovered app as a left-click selection. */
++		seat->pointer_selection.has_selection = false;
+ 		handle_selection_start(seat, &seat->pointer_selection);
+-		break;
+-	case WL_POINTER_BUTTON_STATE_RELEASED:
+-		handle_selection_end(seat, &seat->pointer_selection);
+-		break;
++		seat_set_outputs_dirty(seat);
++	} else if (seat->button_state == WL_POINTER_BUTTON_STATE_PRESSED) {
++		seat->button_state = button_state;
++		struct slurp_selection *selection = &seat->pointer_selection;
++		/* Ignore bare clicks and tiny interrupted drags; keep picking. */
++		if (selection->has_selection && selection->selection.width >= 5 &&
++				selection->selection.height >= 5) {
++			handle_selection_end(seat, selection);
++		} else {
++			seat_set_outputs_dirty(seat);
++			seat_update_selection(seat);
++			seat_set_outputs_dirty(seat);
++		}
+ 	}
+ }
+ 

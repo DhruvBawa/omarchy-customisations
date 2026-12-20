@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+set -euo pipefail
+root=$(dirname -- "$(readlink -f -- "$0")")
+monitors=$(hyprctl -j monitors)
+clients=$(hyprctl -j clients)
+geometry=$(jq -r --argjson monitors "$monitors" '
+    [$monitors[] | .activeWorkspace.id, .specialWorkspace.id | select(. != null and . != 0)] as $visible
+    | .[] | select(.mapped and (.hidden | not))
+    | select(.pinned or (.workspace.id as $id | $visible | index($id) != null))
+    | "\(.at[0]),\(.at[1]) \(.size[0])x\(.size[1])"
+' <<< "$clients" | "$root/build/slurp" -o)
+[[ -n "$geometry" ]] || exit 1
+grim -g "$geometry" - | wl-copy --type image/png

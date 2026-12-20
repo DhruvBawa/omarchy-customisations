@@ -6,3 +6,7 @@ I also use this project to put what I’ve learnt in my university modules into 
 
 - [CP2106 · Orbital](Lessons/CP2106.md) — How building MindMesh influenced the way I handle keyboard shortcuts and background updates.
 - [CS2103T · Software Engineering](Lessons/CS2103T.md) — How I use Git and regression tests to make my changes easier to understand and maintain.
+
+## Customisations
+
+- [Smart screenshot selection](native/slurp-smart-selection/) — I patched slurp so I can drag to capture a region or right-click to capture a window or monitor.
