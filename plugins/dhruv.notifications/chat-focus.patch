@@ -1,0 +1,41 @@
+--- a/Service.qml
++++ b/Service.qml
+@@ -1203,6 +1203,17 @@
+     }
+ 
+     var handled = invokeSenderAction(key, "default")
++    // A chat can open without raising its window. Defer focus until the
++    // toast closes, unless Hyprland or a newer click already handled it.
++    if (handled && row && (row.app === "WhatsApp Desktop" || row.app === "Telegram Desktop")) {
++      var senderWindow = windowForPid(row.senderPid) || windowForSource(row.source)
++      var request = raiseFor
++      if (senderWindow) Qt.callLater(function() {
++        if (service.raiseFor !== request || Date.now() > service.raiseUntil) return
++        service.raiseUntil = 0
++        service.focusWindow(senderWindow)
++      })
++    }
+     if (!handled && row) {
+       // Source first, link last: a Slack message quoting a link is still a
+       // Slack notification, and that link is clickable in its text.
+--- a/manifest.json
++++ b/manifest.json
+@@ -1,7 +1,7 @@
+ {
+   "schemaVersion": 1,
+-  "id": "omarchy.notifications",
+-  "name": "Notifications",
++  "id": "dhruv.notifications",
++  "name": "My Notifications",
+   "version": "2.0.0",
+   "author": "Omarchy",
+   "description": "Notification daemon: grouped stacks, inline actions, Do Not Disturb, and history",
+@@ -11,5 +11,8 @@
+   "keepLoaded": true,
+   "entryPoints": {
+     "service": "Service.qml"
++  },
++  "omarchy": {
++    "clonedFrom": "omarchy.notifications"
+   }
+ }
