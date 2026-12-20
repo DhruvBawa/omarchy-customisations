@@ -18,3 +18,4 @@ I also use this project to put what I’ve learnt in my university modules into 
 - [Network latency fallback](plugins/dhruv.network/) — I added a second ping target and a TCP fallback so the panel can still show a reading when a network filters ping requests.
 - [Separate Codex usage in Agents](plugins/dhruv.agents/) — I split my personal and work sessions so I can check each account’s usage and limits in the same panel.
 - [Chat notification focus](plugins/dhruv.notifications/) — Clicking a WhatsApp or Telegram notification opens the conversation and brings its window forward.
+- [Workspace app icons](plugins/dhruv.workspaces/) — I keep all ten workspace numbers visible on each monitor and show an icon for every open window so I can find an app at a glance.

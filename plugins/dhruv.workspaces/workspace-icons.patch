@@ -1,0 +1,81 @@
+--- a/Workspaces.qml
++++ b/Workspaces.qml
+@@ -6,4 +6,5 @@
+ import qs.Commons
+ import qs.Ui
++import "WorkspaceApps.js" as Apps
+ 
+ BarWidget {
+@@ -76,24 +77,13 @@
+   }
+ 
+-  // The first five of the monitor's own, and any of the rest that exist. After
+-  // them come workspaces that are only visiting: those of a monitor that is
+-  // unplugged, which had no room to join this one's.
++  // Keep every slot in place, followed by workspaces visiting this monitor.
+   function workspaceIds() {
+     var base = root.block * root.slots
+-    var ids = [base + 1, base + 2, base + 3, base + 4, base + 5]
+-    var guests = []
+-    var values = Hyprland.workspaces.values
+-
+-    for (var i = 0; i < values.length; i++) {
+-      var id = values[i].id
+-      if (id <= 0) continue
+-      if (root.blockOf(id) === root.block) {
+-        if (ids.indexOf(id) === -1) ids.push(id)
+-      } else if (values[i].monitor && values[i].monitor.name === root.monitorName) {
+-        guests.push(id)
+-      }
+-    }
+-
+-    ids.sort(function(left, right) { return left - right })
++    var ids = []
++    for (var slot = 1; slot <= root.slots; slot++) ids.push(base + slot)
++    var guests = Hyprland.workspaces.values.filter(function(workspace) {
++      return workspace.id > 0 && root.blockOf(workspace.id) !== root.block
++          && workspace.monitor && workspace.monitor.name === root.monitorName
++    }).map(function(workspace) { return workspace.id })
+     guests.sort(function(left, right) { return left - right })
+     return ids.concat(guests)
+@@ -271,9 +261,14 @@
+ 
+         bar: root.bar
+-        text: shown ? root.modeGlyph(root.activeMode) : (slot === root.slots ? "0" : String(slot))
++        readonly property string numberLabel: slot === root.slots ? "0" : String(slot)
++        text: root.vertical ? (shown ? root.modeGlyph(root.activeMode) : numberLabel)
++                            : numberLabel + " " + (occupied ? Apps.workspaceIcons(workspace) : Apps.emptyIcon)
++        tooltipText: Apps.workspaceTooltip(workspace, numberLabel)
++        fontFamily: "JetBrainsMono Nerd Font"
++        active: shown
+         opacity: occupied || shown ? 1 : 0.5
+         horizontalMargin: 6
+         verticalPadding: 6
+-        fixedWidth: root.vertical ? root.barSize : Style.space(20)
++        fixedWidth: root.vertical ? root.barSize : -1
+         fixedHeight: root.barSize
+         onPressed: function() {
+--- a/manifest.json
++++ b/manifest.json
+@@ -1,6 +1,6 @@
+ {
+   "schemaVersion": 1,
+-  "id": "omarchy.workspaces",
+-  "name": "Workspaces",
++  "id": "dhruv.workspaces",
++  "name": "My Workspaces",
+   "version": "1.0.0",
+   "author": "Omarchy",
+@@ -13,8 +13,11 @@
+   },
+   "barWidget": {
+-    "displayName": "Workspaces",
++    "displayName": "My Workspaces",
+     "description": "Workspace number indicators",
+     "category": "Compositor",
+     "allowMultiple": false
++  },
++  "omarchy": {
++    "clonedFrom": "omarchy.workspaces"
+   }
+ }
