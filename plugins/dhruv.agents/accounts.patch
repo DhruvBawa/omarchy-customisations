@@ -1,0 +1,34 @@
+--- a/Main.qml
++++ b/Main.qml
+@@ -183,5 +183,5 @@
+ 
+   function updateCommand(kind, agentIds) {
+-    var command = ["omarchy-agent-usage-update"]
++    var command = [root.home + "/.config/omarchy/plugins/dhruv.agents/bin/omarchy-agent-usage-update"]
+     if (kind === "force") command.push("--force")
+     if (kind === "limits") command.push("--limits-only")
+--- a/manifest.json
++++ b/manifest.json
+@@ -1,6 +1,7 @@
+ {
+   "schemaVersion": 1,
+-  "id": "omarchy.agents",
+-  "name": "Agents",
++  "id": "dhruv.agents",
++  "omarchy": { "clonedFrom": "omarchy.agents" },
++  "name": "My Agents",
+   "version": "1.0.0",
+   "author": "Omarchy",
+@@ -13,5 +14,5 @@
+   },
+   "barWidget": {
+-    "displayName": "Agents",
++    "displayName": "My Agents",
+     "description": "One bar icon and one panel: rate-limit meters with pace, today, the last week, and the all-time model breakdown for every subscription.",
+     "category": "AI",
+@@ -22,4 +23,5 @@
+         "claude": { "enabled": true },
+         "codex": { "enabled": true },
++        "codexwork": { "enabled": true },
+         "grok": { "enabled": true },
+         "kimi": { "enabled": true },

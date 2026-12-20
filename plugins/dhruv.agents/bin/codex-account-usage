@@ -1,0 +1,173 @@
+#!/usr/bin/python3
+"""Use Omarchy's Codex collector with one native session home per account."""
+
+import argparse
+import importlib.machinery
+import importlib.util
+import json
+import os
+import subprocess
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+
+
+ACCOUNTS = {
+    "codex": (".codex", "Codex"),
+    "codexwork": (".codex-work", "Codex Work"),
+}
+
+
+def recent_session_limits(collector):
+    """Return a fresh rate-limit snapshot written by this Codex home."""
+    home = Path(os.environ["CODEX_HOME"])
+    cutoff = time.time() - 30 * 60
+    newest = None
+    for root in (home / "sessions", home / "archived_sessions"):
+        if not root.exists():
+            continue
+        for path in root.rglob("*.jsonl"):
+            try:
+                if path.stat().st_mtime < cutoff:
+                    continue
+                with path.open(errors="replace") as handle:
+                    for line in handle:
+                        try:
+                            event = json.loads(line)
+                            payload = event.get("payload") or {}
+                            limits = payload.get("rate_limits")
+                            if payload.get("type") != "token_count" or not isinstance(limits, dict):
+                                continue
+                            if not any(isinstance(limits.get(key), dict)
+                                       and limits[key].get("used_percent") is not None
+                                       for key in ("primary", "secondary")):
+                                continue
+                            stamp = datetime.fromisoformat(event["timestamp"].replace("Z", "+00:00"))
+                            if stamp.tzinfo is None:
+                                stamp = stamp.replace(tzinfo=timezone.utc)
+                            age = time.time() - stamp.timestamp()
+                            if not 0 <= age <= 30 * 60:
+                                continue
+                            if newest is None or stamp > newest[0]:
+                                newest = (stamp, limits)
+                        except (AttributeError, KeyError, TypeError, ValueError, OverflowError):
+                            continue
+            except OSError:
+                continue
+    if newest is None:
+        return None
+
+    limits = newest[1]
+    windows = []
+    for key in ("primary", "secondary"):
+        window = limits.get(key)
+        if not isinstance(window, dict):
+            continue
+        entry = collector.limit_window({
+            "usedPercent": window.get("used_percent"),
+            "windowDurationMins": window.get("window_minutes"),
+            "resetsAt": window.get("resets_at"),
+        })
+        if entry:
+            windows.append(entry)
+    if not windows:
+        return None
+    plan = str(limits.get("plan_type") or "")
+    return {"limits": windows, "tierLabel": plan if plan != "unknown" else "Recent session",
+            "limitsStale": True, "limitsFetchedAt": int(newest[0].timestamp() * 1000)}
+
+
+def account_limits(collector):
+    """Fetch limits even when the optional account metadata request fails."""
+    result = {"limits": [], "tierLabel": "", "usageStatusText": "", "authHelpText": collector.AUTH_HELP}
+    binary = collector.find_command("codex")
+    proc = None
+    try:
+        if not binary:
+            raise RuntimeError("Codex unavailable")
+        proc = subprocess.Popen(
+            [binary, "-s", "read-only", "-a", "on-request", "app-server"],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            text=True, env=collector.ENV,
+        )
+        initialized = collector.rpc_request(proc, 1, "initialize", {"clientInfo": {"name": "omarchy-agent-usage", "version": "1"}})
+        if initialized.get("error"):
+            raise RuntimeError(str(initialized["error"].get("message") or "initialize failed"))
+        proc.stdin.write(json.dumps({"method": "initialized", "params": {}}) + "\n")
+        proc.stdin.flush()
+
+        # Work accounts can fail workspace routing discovery here while the
+        # separate rate-limit call still has useful data.
+        try:
+            account_reply = collector.rpc_request(proc, 2, "account/read", timeout=8)
+            account = (account_reply.get("result") or {}).get("account") or {}
+        except (TimeoutError, OSError, RuntimeError):
+            account = {}
+
+        limits_reply = collector.rpc_request(proc, 3, "account/rateLimits/read", timeout=12)
+        if limits_reply.get("error"):
+            raise RuntimeError(str(limits_reply["error"].get("message") or "rate limits request failed"))
+        limits = (limits_reply.get("result") or {}).get("rateLimits") or {}
+        plan = limits.get("planType") or account.get("planType") or account.get("type") or ""
+        result["tierLabel"] = str(plan)
+        for window in (limits.get("primary"), limits.get("secondary")):
+            entry = collector.limit_window(window)
+            if entry:
+                result["limits"].append(entry)
+        if not result["limits"]:
+            raise RuntimeError("No usable limits")
+        result["limitsFetchedAt"] = int(time.time() * 1000)
+    except (RuntimeError, OSError, TimeoutError, AttributeError, TypeError, ValueError):
+        snapshot = recent_session_limits(collector)
+        if snapshot:
+            result.update(snapshot)
+        else:
+            result.update(usageStatusText="Codex limits unavailable", authHelpText="Check the sign-in for this Codex home.")
+    finally:
+        if proc is not None:
+            try:
+                proc.terminate()
+                proc.wait(timeout=1)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()
+    return result
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("account", choices=ACCOUNTS)
+    parser.add_argument("--force", action="store_true")
+    parser.add_argument("--limits-only", action="store_true")
+    args = parser.parse_args()
+    account = args.account
+    directory, name = ACCOUNTS[account]
+    home = Path.home() / directory
+    os.environ["CODEX_HOME"] = str(home)
+    os.environ.setdefault("OMARCHY_PATH", "/usr/share/omarchy")
+
+    source = str(Path(os.environ["OMARCHY_PATH"]) / "bin/omarchy-agent-usage-codex")
+    loader = importlib.machinery.SourceFileLoader("omarchy_codex_usage", source)
+    spec = importlib.util.spec_from_loader(loader.name, loader)
+    collector = importlib.util.module_from_spec(spec)
+    loader.exec_module(collector)
+
+    # Routing still belongs to Codex. Only the cache and display IDs differ.
+    max_age = collector.scan_max_age(args.force, args.limits_only)
+
+    def scan():
+        complete = collector.scan_native_codex_sessions(reuse=max_age > 0)
+        return collector.local_stats(), complete
+
+    stats = collector.cached_scan(account + "-native", [home], max_age, scan,
+                                  match=collector.codex_scan_match())
+    limits = account_limits(collector) if home.is_dir() else {}
+    record = collector.base_record(account, name, hasLocalStats=True,
+                                   ready=bool(stats["totalSessions"] or limits.get("limits")))
+    record.update(stats)
+    record.update(limits)
+    collector.emit(record)
+
+
+if __name__ == "__main__":
+    main()

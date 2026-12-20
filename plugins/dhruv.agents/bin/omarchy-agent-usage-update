@@ -1,0 +1,53 @@
+#!/bin/bash
+
+set -uo pipefail
+umask 077
+plugin_bin="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+export OMARCHY_PATH="${OMARCHY_PATH:-/usr/share/omarchy}"
+
+flags=()
+only=()
+declare -A excluded=()
+args=("$@")
+while (( $# > 0 )); do
+  case "$1" in
+    --force|--limits-only) flags+=("$1") ;;
+    --except)
+      [[ -n ${2:-} ]] || { echo "--except needs an agent" >&2; exit 1; }
+      excluded["$2"]=1
+      shift
+      ;;
+    *) only+=("$1") ;;
+  esac
+  shift
+done
+
+# The packaged updater owns the other agents. Its Codex record includes
+# unlabelled pi/OpenCode usage, so collect the two Codex homes ourselves.
+status=0
+"$OMARCHY_PATH/bin/omarchy-agent-usage-update" --except codex --except codexwork "${args[@]}" || status=1
+
+usage_dir="${XDG_STATE_HOME:-$HOME/.local/state}/omarchy/agents/usage"
+mkdir -p "$usage_dir" || exit 1
+for account in codex codexwork; do
+  [[ -n ${excluded[$account]:-} ]] && continue
+  if (( ${#only[@]} > 0 )); then
+    wanted=false
+    for requested in "${only[@]}"; do
+      [[ $requested == "$account" ]] && wanted=true
+    done
+    [[ $wanted == false ]] && continue
+  fi
+
+  tmp=$(mktemp "$usage_dir/.$account.XXXXXX") || exit 1
+  if "$plugin_bin/codex-account-usage" "$account" "${flags[@]}" >"$tmp" &&
+      jq -e --arg id "$account" '.id == $id' "$tmp" >/dev/null &&
+      mv "$tmp" "$usage_dir/$account.json"; then
+    continue
+  else
+    rm -f "$tmp"
+    echo "omarchy-agent-usage-update: $account collector failed" >&2
+    status=1
+  fi
+done
+exit "$status"
