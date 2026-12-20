@@ -1,3 +1,8 @@
 # Omarchy customisations
 
 I keep my Omarchy customisations here to document how I’ve adapted my Linux system to suit my needs and preferences. Along the way, I’ve worked with C, C++, Python, Rust, Bash, Lua, JavaScript and QML.
+
+I also use this project to put what I’ve learnt in my university modules into practice. In [Lessons](Lessons/), I’ve written about where those ideas came up again as I customised my desktop.
+
+- [CP2106 · Orbital](Lessons/CP2106.md) — How building MindMesh influenced the way I handle keyboard shortcuts and background updates.
+- [CS2103T · Software Engineering](Lessons/CS2103T.md) — How I use Git and regression tests to make my changes easier to understand and maintain.
