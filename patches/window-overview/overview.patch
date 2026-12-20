@@ -1,0 +1,406 @@
+diff --git a/Overview.qml b/Overview.qml
+index d07e03b..7f45045 100644
+--- a/Overview.qml
++++ b/Overview.qml
+@@ -242,6 +242,23 @@ Item {
+     // The window whose card is being dragged, and the window whose place it
+     // takes if dropped now (null over anything but another card).
+     property var draggedToplevel: null
++    signal touchpadContactChanged(bool down)
++
++    // Raw touchpad contact is independent of mouse button state. Read it
++    // only while a card is held; never infer a lift from pointer inactivity.
++    Process {
++        command: [root.pluginDir + "/touchpad-contact"]
++        running: root.draggedToplevel !== null
++        stdout: SplitParser {
++            onRead: function(line) {
++                if (line === "up" || line === "down")
++                    root.touchpadContactChanged(line === "down");
++            }
++        }
++        stderr: SplitParser {
++            onRead: function(line) { console.warn(line); }
++        }
++    }
+     property var reorderTarget: null
+     // The order cards were dragged into, kept across openings until the shell
+     // restarts; see WindowOrder.arrange.
+@@ -1302,8 +1319,12 @@ Item {
+     }
+ 
+     function stripWorkspacesForScreen(screenName) {
++        var slots = [];
++        var block = root.blockForScreen(screenName);
++        for (var slot = 1; slot <= WorkspaceModel.SLOTS; slot++)
++            slots.push(WorkspaceModel.placeholder(WorkspaceModel.slotId(block, slot), screenName));
+         return WorkspaceModel.withPlaceholders(WorkspaceModel.stripWorkspaces(root.allWorkspaces, screenName),
+-            root.addedWorkspaces, screenName);
++            slots, screenName);
+     }
+ 
+     // + adds an empty workspace to the strip and keeps the overview open.
+@@ -1711,7 +1732,7 @@ Item {
+             if (!needle || WindowModel.searchTextFor(top, ipc).indexOf(needle) !== -1)
+                 result.push(top);
+         }
+-        return result;
++        return WindowModel.byWorkspace(result);
+     }
+ 
+     // Whether two lists hold the same windows, in any order. A card's place
+diff --git a/WindowCard.qml b/WindowCard.qml
+index e6db4bc..04e939a 100644
+--- a/WindowCard.qml
++++ b/WindowCard.qml
+@@ -66,7 +66,9 @@ Ui.BorderSurface {
+     readonly property bool liftSelection: card.controller.selectionStyle === "lift"
+     readonly property bool lifted: liftSelection && selected && !previewed
+     readonly property bool outlined: liftSelection ? selected : (hovered || selected || focusedWindow)
+-    readonly property var outlineSpec: !outlined
++    readonly property var outlineSpec: selected
++        ? Border.flat(Commons.Color.accent, Math.max(4, controller.windowBorders.snapshot.width + 2))
++        : !outlined
+         ? controller.windowBorders.inactiveSpec
+         : (liftSelection ? liftRingSpec : controller.windowBorders.activeSpec)
+     readonly property var liftRingSpec: {
+@@ -119,11 +121,32 @@ Ui.BorderSurface {
+             card.endDrag(false);
+     }
+ 
++    Connections {
++        target: card.controller
++        function onTouchpadContactChanged(down) {
++            if (!card.dragging)
++                return;
++            if (down)
++                contactDrop.stop();
++            else
++                contactDrop.restart();
++        }
++    }
++
++    // Allow the compositor's last pointer motion to reach QML before testing
++    // the target. Only an actual contact-up event arms this timer.
++    Timer {
++        id: contactDrop
++        interval: 16
++        onTriggered: {
++            if (card.dragging && card.workspaceStrip.dropTarget !== null)
++                card.endDrag(true);
++        }
++    }
++
+     function endDrag(drop) {
++        contactDrop.stop();
+         card.dragging = false;
+-        // Escape ends a drag while the button is still down; moving on must
+-        // not start another.
+-        cardMouse.mayDrag = false;
+         if (card.dragHeld)
+             card.controller.draggedToplevel = null;
+         card.dragX = 0;
+@@ -136,6 +159,34 @@ Ui.BorderSurface {
+             card.workspaceStrip.endDrag(drop && !target && card.canDragToStrip ? card.modelData : null);
+     }
+ 
++    function updateDrag(point) {
++        card.dragX += point.x - cardMouse.lastPointerPosition.x;
++        card.dragY += point.y - cardMouse.lastPointerPosition.y;
++        cardMouse.lastPointerPosition = point;
++        card.aimReorder(point);
++        if (card.canDragToStrip)
++            card.workspaceStrip.dragTo(null, point.x, point.y);
++    }
++
++    // Keep tracking the pointer across button releases and trackpad lifts.
++    MouseArea {
++        parent: card.Window.window ? card.Window.window.contentItem : null
++        anchors.fill: parent
++        z: 1000
++        enabled: card.dragging
++        visible: enabled
++        hoverEnabled: true
++        acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
++        preventStealing: true
++        onPositionChanged: function(mouse) {
++            card.updateDrag(mapToItem(null, mouse.x, mouse.y));
++        }
++        onReleased: function(mouse) {
++            card.updateDrag(mapToItem(null, mouse.x, mouse.y));
++            if (card.dragging)
++                card.endDrag(card.workspaceStrip.dropTarget !== null);
++        }
++    }
+     // Aims the drop at the card under a scene point, other than this one.
+     function aimReorder(scenePoint) {
+         var inGrid = card.parent.mapFromItem(null, scenePoint.x, scenePoint.y);
+@@ -269,62 +320,41 @@ Ui.BorderSurface {
+ 
+     MouseArea {
+         id: cardMouse
+-        // Scene position of the press, and whether moving it may start a drag.
+-        property point pressPoint: Qt.point(0, 0)
+-        property bool mayDrag: false
++        // Last pointer position in scene coordinates, across trackpad lifts.
++        property point lastPointerPosition: Qt.point(0, 0)
+         property bool suppressClick: false
+         anchors.fill: parent
+         enabled: !card.controller.settingsOpen && (!card.previewOnThisScreen || card.previewed)
+         hoverEnabled: true
+         preventStealing: true
+         onPressed: function(mouse) {
+-            cardMouse.suppressClick = false;
+-            cardMouse.mayDrag = mouse.button === Qt.LeftButton && card.canDrag;
+-            cardMouse.pressPoint = cardMouse.mapToItem(null, mouse.x, mouse.y);
+-            card.grabX = mouse.x;
+-            card.grabY = mouse.y;
+-        }
+-        onPositionChanged: function(mouse) {
+-            if (!cardMouse.mayDrag)
++            cardMouse.suppressClick = card.dragging;
++            if (card.dragging)
+                 return;
+-            var point = cardMouse.mapToItem(null, mouse.x, mouse.y);
+-            var dx = point.x - cardMouse.pressPoint.x;
+-            var dy = point.y - cardMouse.pressPoint.y;
+-            if (!card.dragging) {
+-                if (Math.sqrt(dx * dx + dy * dy) < Style.space(10))
+-                    return;
++            if (mouse.button === Qt.RightButton && card.canDrag) {
++                cardMouse.lastPointerPosition = cardMouse.mapToItem(null, mouse.x, mouse.y);
++                card.grabX = mouse.x;
++                card.grabY = mouse.y;
+                 card.dragging = true;
+                 cardMouse.suppressClick = true;
+                 card.controller.draggedToplevel = card.modelData;
+             }
+-            card.dragX = dx;
+-            card.dragY = dy;
+-            // From the scene point: the event's local position predates the
+-            // transform just set.
+-            card.aimReorder(point);
+-            if (card.canDragToStrip)
+-                card.workspaceStrip.dragTo(null, point.x, point.y);
+         }
+-        onReleased: function(mouse) {
+-            cardMouse.mayDrag = false;
+-            if (!card.dragging)
+-                return;
+-            // The grid may have changed under a still pointer, as Tab does.
+-            card.aimReorder(cardMouse.mapToItem(null, mouse.x, mouse.y));
+-            card.endDrag(true);
+-        }
+-        onCanceled: {
+-            cardMouse.mayDrag = false;
++        onPositionChanged: function(mouse) {
+             if (card.dragging)
+-                card.endDrag(false);
++                card.updateDrag(cardMouse.mapToItem(null, mouse.x, mouse.y));
+         }
+-        acceptedButtons: Qt.LeftButton | Qt.MiddleButton
++        onReleased: {
++            if (card.dragging && card.workspaceStrip.dropTarget !== null)
++                card.endDrag(true);
++        }
++        acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
+         onClicked: function(mouse) {
+             if (cardMouse.suppressClick)
+                 return;
+             if (mouse.button === Qt.MiddleButton)
+                 card.controller.requestClose(card.modelData);
+-            else
++            else if (mouse.button === Qt.LeftButton)
+                 card.controller.activate(card.modelData);
+         }
+     }
+diff --git a/WindowModel.js b/WindowModel.js
+index 07d75ed..f98da32 100644
+--- a/WindowModel.js
++++ b/WindowModel.js
+@@ -192,3 +192,23 @@ function successorFor(previous, listed, selected) {
+         return null;
+     return listed[Math.min(index, listed.length - 1)];
+ }
++
++// Sort by the displayed workspace slot, special/named workspaces afterwards.
++// Keep the incoming window order within each workspace.
++function byWorkspace(toplevels) {
++    return toplevels.map(function (top, index) {
++        return { top: top, index: index };
++    }).sort(function (a, b) {
++        var aw = a.top && a.top.workspace, bw = b.top && b.top.workspace;
++        var ai = aw ? Number(aw.id) : 0, bi = bw ? Number(bw.id) : 0;
++        var an = ai > 0, bn = bi > 0;
++        if (an !== bn) return an ? -1 : 1;
++        if (an && ai !== bi) {
++            var slotA = (ai - 1) % 10, slotB = (bi - 1) % 10;
++            return slotA !== slotB ? slotA - slotB : ai - bi;
++        }
++        var nameA = workspaceName(a.top), nameB = workspaceName(b.top);
++        if (!an && nameA !== nameB) return nameA < nameB ? -1 : 1;
++        return a.index - b.index;
++    }).map(function (entry) { return entry.top; });
++}
+diff --git a/WorkspaceStrip.qml b/WorkspaceStrip.qml
+index f472ea8..e398af9 100644
+--- a/WorkspaceStrip.qml
++++ b/WorkspaceStrip.qml
+@@ -59,7 +59,7 @@ Item {
+     }
+     Component.onCompleted: strip.workspaces = strip.workspacesSource
+ 
+-    readonly property bool canAdd: strip.controller.newWorkspaceIdForScreen(strip.shownScreenName) > 0
++    readonly property bool canAdd: false
+     readonly property real aspect: strip.display.width > 0 && strip.display.height > 0
+         ? strip.display.width / strip.display.height
+         : 16 / 9
+diff --git a/tests/THEMES.md b/tests/THEMES.md
+index 3a2c92a..b32202d 100644
+--- a/tests/THEMES.md
++++ b/tests/THEMES.md
+@@ -22,17 +22,19 @@ The theme audit used Omarchy source at `31bd80daa4613ffdee995ac27467fce5a2990806
+   layers user theme overrides and provides menu background/text/scrim roles.
+ 
+ Window cards read the live compositor's `general:border_size` and active/inactive
+-border gradients with a read-only `hyprctl` batch. The active window, mouse hover,
+-and keyboard selection use the active gradient; other cards use the inactive one.
++border gradients with a read-only `hyprctl` batch. The active window and mouse
++hover use the active gradient; other cards use the inactive one. Keyboard
++selection gets a solid theme accent outline at least 4 pixels wide and 2 pixels
++wider than the compositor border, so it remains distinct even with zero borders.
+ Compositor reloads and opening the overview refresh the snapshot. This preserves
+ window widths and alpha independently of `[controls]`, whose selected border is
+ commonly zero even when desktop windows have visible borders.
+ 
+ The runtime check covers packed ARGB conversion, transparent colors, gradients,
+-active/inactive selection, malformed queries, zero compositor width, and live
++active/inactive colors, selection outline, malformed queries, zero compositor width, and live
+ width/color changes. Settings controls still use focus, hover, selected, and
+-normal states. Dialog/search surfaces use menu border specs. No state forces a
+-border when its own width or alpha is zero. Slider tracks and handles remain
++normal states. Dialog/search surfaces use menu border specs. The selected window
++always gets its visible accent outline. Slider tracks and handles remain
+ value geometry rather than borrowing border widths for their dimensions.
+ 
+ The audit preserves Exposé's blur/dim behavior and animation controls. Other
+diff --git a/tests/theme/shell.qml b/tests/theme/shell.qml
+index 8189ff2..ce36fd7 100644
+--- a/tests/theme/shell.qml
++++ b/tests/theme/shell.qml
+@@ -36,6 +36,7 @@ ShellRoot {
+         property bool workspaceStrip: false
+         property bool workspaceDrag: true
+         property bool workspaceStripIcons: false
++        signal touchpadContactChanged(bool down)
+         property bool reorderWindows: true
+         property bool separateTiming: false
+         property string previewPlacement: "in-place"
+@@ -256,9 +257,8 @@ ShellRoot {
+         require(strip.shownScreenName === "right" && strip.workspaces.length === 1, "holding a card over a display shows its workspaces");
+         dragOverStrip(11);
+         strip.endDrag(top);
+-        dragOverStrip("new");
+-        strip.endDrag(top);
+-        require(controller.moves.slice(1).join() === "11 on right,new on right", "drops land on the shown display");
++        require(!strip.canAdd, "fixed workspace slots disable the add control");
++        require(controller.moves.slice(1).join() === "11 on right", "drops land on the shown display");
+         controller.displays = controller.displays.slice(0, 1);
+         require(strip.shownScreenName === "left" && strip.displayRowHeight === 0, "an unplugged display hands the strip back, without a display row");
+     }
+@@ -319,9 +319,9 @@ ShellRoot {
+                 card.hovered = false;
+                 controller.selection = card.modelData;
+                 card.acceptsKeyboard = true;
+-                require(card.outlineSpec.widths.top === 2 && card.outlineSpec.gradient.enabled, "keyboard selection keeps window border despite zero control borders");
++                require(card.outlineSpec.widths.top === 4 && !card.outlineSpec.gradient.enabled && card.outlineSpec.color === Commons.Color.accent, "keyboard selection retains visible accent outline");
+                 controller.selectionStyle = "lift";
+-                require(card.lifted && card.outlineSpec.widths.top === 3 && card.outlineSpec.gradient.enabled, "Lift rings and raises the selection");
++                require(card.lifted && card.outlineSpec.widths.top === 4 && !card.outlineSpec.gradient.enabled, "Lift rings and raises the selection");
+                 controller.selection = null;
+                 card.hovered = true;
+                 require(!card.lifted, "Lift does not raise a hovered window");
+@@ -332,7 +332,7 @@ ShellRoot {
+                 windowBorders.applySnapshot("not json");
+                 compositorBorders(-1, "ff000000", "ff000000");
+                 compositorBorders(4, "invalid", "ff000000");
+-                require(card.outlineSpec.widths.top === 2, "invalid queries preserve last compositor state");
++                require(card.outlineSpec.widths.top === 4, "invalid queries preserve selected border width");
+                 require(normal.radius === 12 && Style.font.baseSize === 14 && Style.spacing.controlHeight === 35, "radius font and spacing");
+                 if (Quickshell.env("EXPOSE_THEME_OUTPUT_DIR"))
+                     canvas.grabToImage(function(result) { result.saveToFile(Quickshell.env("EXPOSE_THEME_OUTPUT_DIR") + "/theme-dark.png"); });
+@@ -343,15 +343,15 @@ ShellRoot {
+                 test.phase++;
+             } else if (test.phase === 3) {
+                 require(normal.border.width === 0 && !normal.usesOverlayBorder, "borderless normal");
+-                require(card.outlineSpec.widths.top === 2, "borderless controls do not remove window borders");
++                require(card.outlineSpec.widths.top === 4, "borderless controls do not remove selection outline");
+                 require(divider.width === 0, "borderless divider");
+                 require(normal.radius === 0 && normal.color.a === 0, "square transparent controls");
+                 checkBorderless(settings);
+                 checkBorderless(samples);
+                 compositorBorders(0, "0 0deg", "0 0deg");
+-                require(Border.isNone(card.outlineSpec) && Qt.color(card.outlineSpec.color).a === 0, "compositor zero width and transparent colors are respected");
++                require(card.outlineSpec.widths.top === 4 && card.outlineSpec.color === Commons.Color.accent, "selection stays visible with a borderless compositor");
+                 compositorBorders(3, "ff224466 0deg", "aa595959 0deg");
+-                require(card.outlineSpec.widths.top === 3 && !card.outlineSpec.gradient.enabled, "live compositor change replaces prior gradient and width");
++                require(card.outlineSpec.widths.top === 5 && !card.outlineSpec.gradient.enabled, "selection stays thicker after a compositor border change");
+                 if (Quickshell.env("EXPOSE_THEME_OUTPUT_DIR"))
+                     canvas.grabToImage(function(result) { result.saveToFile(Quickshell.env("EXPOSE_THEME_OUTPUT_DIR") + "/theme-light.png"); });
+                 test.phase++;
+diff --git a/tests/tst_grid_layout.qml b/tests/tst_grid_layout.qml
+index a024f00..10a65a7 100644
+--- a/tests/tst_grid_layout.qml
++++ b/tests/tst_grid_layout.qml
+@@ -28,6 +28,15 @@ TestCase {
+         return (rect.width - padding * 2) / (rect.height - footer - padding * 3);
+     }
+ 
++    function test_rowsPreserveModelOrderForDifferentShapes() {
++        var rects = layoutFor([1.6, 0.6, 2.4, 1.0, 1.33, 4, 0.45, 2]);
++        for (var i = 1; i < rects.length; i++) {
++            var a = rects[i - 1], b = rects[i];
++            verify(b.y >= a.y + a.height || b.x >= a.x + a.width,
++                "card " + i + " follows the previous card in reading order");
++        }
++    }
++
+     function test_noWindowsOrNoSpaceLaysOutNothing() {
+         compare(layoutFor([]).length, 0);
+         compare(GridLayout.computeLayout([1.6], 0, areaHeight, gap, padding, footer).length, 0);
+diff --git a/tests/tst_native_model.qml b/tests/tst_native_model.qml
+index 964c955..a6f05fc 100644
+--- a/tests/tst_native_model.qml
++++ b/tests/tst_native_model.qml
+@@ -31,6 +31,17 @@ TestCase {
+         return toplevel;
+     }
+ 
++    function test_workspaceOrderIsNumericAndStable() {
++        var second = { workspace: { id: 2 } };
++        var first = { workspace: { id: 1 } };
++        var alsoFirst = { workspace: { id: 1 } };
++        var eleventh = { workspace: { id: 11 } };
++        var special = { workspace: { id: -1, name: "special:scratchpad" } };
++        var source = [eleventh, second, first, special, alsoFirst];
++        compare(WindowModel.byWorkspace(source), [first, alsoFirst, eleventh, second, special]);
++        compare(source[0], eleventh);
++    }
++
+     function test_formatsWorkspaceLabelBySlotOnlyWhenAsked() {
+         compare(WindowModel.formatWorkspaceLabel("LG ULTRAFINE 508NTHMJJ505:3", "slot"), "3");
+         compare(WindowModel.formatWorkspaceLabel("LG ULTRAFINE 508NTHMJJ505:3", "full"), "LG ULTRAFINE 508NTHMJJ505:3");
+diff --git a/validate b/validate
+index 7a78f1b..12536cc 100755
+--- a/validate
++++ b/validate
+@@ -21,6 +21,9 @@ command -v omarchy >/dev/null || {
+ # inherited backend choice would turn every offscreen check into a crash.
+ unset QSG_RHI_BACKEND QT_QUICK_BACKEND
+ 
++# Contact parsing tests need no device access; avoid generated bytecode files.
++python3 -B -m unittest discover -s tests -p 'test_touchpad_contact.py'
++
+ # A hanging test fails the run instead of hanging it.
+ QT_QPA_PLATFORM=offscreen timeout 300s "$qt6_bin/qmltestrunner" -input tests
+ ./tests/check-hot-corner-runtime

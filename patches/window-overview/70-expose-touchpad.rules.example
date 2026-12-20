@@ -1,0 +1,2 @@
+# Replace the placeholder with the exact name of one touchpad before installing.
+SUBSYSTEM=="input", KERNEL=="event*", ENV{ID_INPUT_TOUCHPAD}=="1", ATTRS{name}=="YOUR EXACT TOUCHPAD NAME", SYMLINK+="input/expose-touchpad", TAG+="uaccess"

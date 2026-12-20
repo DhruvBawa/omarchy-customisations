@@ -12,3 +12,4 @@ I also use this project to put what I’ve learnt in my university modules into 
 - [Smart screenshot selection](native/slurp-smart-selection/) — I patched slurp so I can drag to capture a region or right-click to capture a window or monitor.
 - [Vim-style navigation in Folio](native/folio-vim-navigation/) — I added `h`, `j`, `k` and `l` shortcuts to the grid, list and column views while keeping text fields editable.
 - [Passive mode for OmarchyBuds](patches/omarchybuds/) — I changed the Bluetooth daemon to wait for my Galaxy Buds to connect so I can switch devices without it trying to reconnect.
+- [Touchpad dragging in Exposé](patches/window-overview/) — I can lift my finger to reposition it mid-drag and drop a window by lifting over a workspace.

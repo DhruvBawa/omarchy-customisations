@@ -1,0 +1,69 @@
+#!/usr/bin/python3
+"""Read contact transitions from the user's specific touchpad, only while dragging.
+
+No device grab, mouse/keyboard capture, dependencies, or privileged runtime.
+The udev rule grants the active local session access to this touchpad only.
+"""
+import array
+import fcntl
+import os
+import struct
+import sys
+
+DEVICE = "/dev/input/expose-touchpad"
+EVENT = struct.Struct('@llHHi')
+EV_SYN, EV_KEY = 0, 1
+SYN_REPORT, SYN_DROPPED = 0, 3
+BTN_TOUCH = 330
+
+
+def touching(fd):
+    keys = array.array('B', [0] * 96)
+    fcntl.ioctl(fd, 0x80004518 | (len(keys) << 16), keys, True)  # EVIOCGKEY
+    return bool(keys[BTN_TOUCH // 8] & (1 << (BTN_TOUCH % 8)))
+
+
+class ContactFrames:
+    def __init__(self, down=False):
+        self.down = self.pending = down
+        self.lost = False
+
+    def feed(self, kind, code, value, resync=None):
+        if kind == EV_SYN and code == SYN_DROPPED:
+            self.lost = True
+        elif kind == EV_SYN and code == SYN_REPORT:
+            if self.lost:
+                # Lost events must never invent a release/drop.
+                self.down = self.pending = resync() if resync else False
+                self.lost = False
+                return None
+            if self.pending != self.down:
+                self.down = self.pending
+                return 'down' if self.down else 'up'
+        elif not self.lost and kind == EV_KEY and code == BTN_TOUCH:
+            self.pending = bool(value)
+        return None
+
+
+def main():
+    fd = os.open(DEVICE, os.O_RDONLY | os.O_CLOEXEC)
+    try:
+        state = ContactFrames(touching(fd))
+        while True:
+            chunk = os.read(fd, EVENT.size * 64)
+            if not chunk:
+                break
+            for _, _, kind, code, value in EVENT.iter_unpack(chunk):
+                transition = state.feed(kind, code, value, lambda: touching(fd))
+                if transition:
+                    print(transition, flush=True)
+    finally:
+        os.close(fd)
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except (OSError, RuntimeError) as error:
+        print('touchpad-contact: ' + str(error), file=sys.stderr)
+        sys.exit(1)
