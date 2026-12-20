@@ -20,3 +20,4 @@ I also use this project to put what I’ve learnt in my university modules into 
 - [Chat notification focus](plugins/dhruv.notifications/) — Clicking a WhatsApp or Telegram notification opens the conversation and brings its window forward.
 - [Workspace app icons](plugins/dhruv.workspaces/) — I keep all ten workspace numbers visible on each monitor and show an icon for every open window so I can find an app at a glance.
 - [Lock screen dashboard](plugins/dhruv.lock/) — I added a clock, battery and network indicators, and an optional list of my next six Calcurse tasks.
+- [Hyprland keybindings and gestures](hyprland/input/) — I use H and L to move between windows and workspaces, hold F10 to dictate and swipe up with three fingers to open Exposé.
