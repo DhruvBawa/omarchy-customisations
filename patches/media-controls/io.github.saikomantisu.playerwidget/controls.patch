@@ -1,0 +1,59 @@
+diff --git a/BarWidget.qml b/BarWidget.qml
+index 59b4d5d..3e2e139 100644
+--- a/BarWidget.qml
++++ b/BarWidget.qml
+@@ -1,6 +1,7 @@
+ import QtQuick
+ import QtQuick.Effects
+ import Quickshell
++import Quickshell.Io
+ import Quickshell.Services.Mpris
+ import qs.Ui
+ import qs.Commons
+@@ -69,6 +70,12 @@ BarWidget {
+   property bool panelOpen: false
+   function close() { panelOpen = false }
+ 
++  IpcHandler {
++    target: "io.github.saikomantisu.playerwidget"
++    function open(): void { root.panelOpen = root.hasMedia }
++    function toggle(): void { root.panelOpen = !root.panelOpen && root.hasMedia }
++  }
++
+   // A player can vanish (app closed) while the panel is open — nothing left
+   // to control, so the popup would otherwise hang around showing stale art.
+   onHasMediaChanged: if (!hasMedia) panelOpen = false
+@@ -288,7 +295,7 @@ BarWidget {
+     bar: root.bar
+     owner: root
+     open: root.panelOpen
+-    focusTarget: panelRoot
++    focusTarget: panelContent
+     contentWidth: popup.fittedContentWidth(Style.space(340))
+     contentHeight: popup.fittedContentHeight(layout.implicitHeight)
+ 
+@@ -297,10 +304,22 @@ BarWidget {
+     readonly property real glyphReserve: Style.space(18)
+ 
+     Item {
+-      id: panelRoot
++      id: panelContent
+       anchors.fill: parent
+       focus: true
+-      Keys.onEscapePressed: root.close()
++      Keys.onPressed: function(event) {
++        if (!root.panelOpen) return
++        if (event.key === Qt.Key_Left || event.key === Qt.Key_Right) {
++          if (!event.isAutoRepeat) root.runAction(event.key === Qt.Key_Left ? "previous" : "next")
++          event.accepted = true
++        } else if (event.key === Qt.Key_Space) {
++          if (!event.isAutoRepeat) root.runAction("playPause")
++          event.accepted = true
++        } else if (event.key === Qt.Key_Escape) {
++          root.close()
++          event.accepted = true
++        }
++      }
+ 
+       Row {
+         id: layout

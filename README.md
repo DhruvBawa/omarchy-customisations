@@ -26,3 +26,4 @@ I also use this project to put what I’ve learnt in my university modules into 
 - [Power-aware refresh rate](hyprland/refresh-rate/) — I wrote a Bash watcher to switch my laptop display between 120 Hz on external power and 60 Hz on battery.
 - [Terminal and shell](terminal/) — I switch Codex accounts from Bash and centre terminal popups below the bar on whichever monitor I’m using.
 - [Google Calendar integration](automation/calendar-sync/) — I wrote a Python adapter so the Omarchy Calendar widget can reuse my Calcurse sign-in.
+- [Media controls](patches/media-controls/) — I made the bar show playback state and added keyboard shortcuts to control music from a popup.

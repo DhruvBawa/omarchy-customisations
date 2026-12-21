@@ -1,0 +1,36 @@
+diff --git a/BarWidget.qml b/BarWidget.qml
+index ee9f1b6..5bc4515 100644
+--- a/BarWidget.qml
++++ b/BarWidget.qml
+@@ -13,7 +13,8 @@ BarWidget {
+   readonly property var sourcePlayers: mediaService ? mediaService.sourcePlayers : []
+ 
+   readonly property bool hasMedia: activePlayer !== null && (activePlayer.trackTitle || activePlayer.trackArtist)
+-  readonly property string playIcon: activePlayer && activePlayer.isPlaying ? "󰏤" : "󰐊"
++  // Show playback state in the bar; popup buttons show the available action.
++  readonly property string playIcon: activePlayer && activePlayer.isPlaying ? "󰐊" : "󰏤"
+   readonly property string title: activePlayer ? (activePlayer.trackTitle || "") : ""
+   readonly property string artist: activePlayer ? (activePlayer.trackArtist || "") : ""
+ 
+diff --git a/Service.qml b/Service.qml
+index 41f2e95..3774568 100644
+--- a/Service.qml
++++ b/Service.qml
+@@ -547,12 +547,13 @@ Item {
+         handled = true;
+       }
+     } else if (action === "playPause") {
+-      actionLabel = player && player.isPlaying ? "Pause" : "Play";
+-      iconName = player && player.isPlaying ? "media-pause" : "media-play";
+-      if (player && player.isPlaying && player.canPause) {
++      var wasPlaying = !!(player && player.isPlaying);
++      actionLabel = wasPlaying ? "Pause" : "Play";
++      iconName = wasPlaying ? "media-pause" : "media-play";
++      if (player && wasPlaying && player.canPause) {
+         player.pause();
+         handled = true;
+-      } else if (player && !player.isPlaying && player.canPlay) {
++      } else if (player && !wasPlaying && player.canPlay) {
+         player.play();
+         handled = true;
+       } else if (player && player.canTogglePlaying) {
