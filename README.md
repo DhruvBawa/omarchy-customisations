@@ -36,3 +36,4 @@ I also use this project to put what I’ve learnt in my university modules into 
 - [Click-to-open tray](patches/tray/) — I moved tray icons and widgets into a drawer that opens on click. Screentime and Omaplug use the tray’s position when opening their own panels.
 - [Navbar Cat clock avoidance](patches/navbar-cat/) — I let the cat cross the clock without stopping over it or pacing back and forth when I leave my pointer there.
 - [Spotlight menu shortcuts](patches/spotlight/) — I added ten searches that open Omarchy menus directly, so I can type `install editors` or `power options` and choose an action.
+- [JBL Flip 6 volume fix](automation/jbl-volume/) — My speaker didn’t respond reliably to Bluetooth volume changes, so I configured PipeWire to adjust the volume in software for that speaker alone.

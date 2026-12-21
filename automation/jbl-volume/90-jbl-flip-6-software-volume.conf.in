@@ -1,0 +1,17 @@
+## The JBL Flip 6 advertises Bluetooth absolute volume but does not apply
+## volume changes reliably. Keep its A2DP volume in PipeWire software.
+
+monitor.bluez.rules = [
+  {
+    matches = [
+      {
+        device.name = "@CARD_NAME@"
+      }
+    ]
+    actions = {
+      update-props = {
+        bluez5.hw-volume = [ ]
+      }
+    }
+  }
+]
