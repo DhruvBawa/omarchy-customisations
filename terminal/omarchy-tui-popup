@@ -1,0 +1,93 @@
+#!/bin/bash
+
+set -euo pipefail
+
+if (( $# < 3 )); then
+  echo "Usage: omarchy-tui-popup <workspace> <app-id> <command> [args...]" >&2
+  exit 2
+fi
+
+workspace="$1"
+app_id="$2"
+shift 2
+
+if [[ ! "$workspace" =~ ^[[:alnum:]_.-]+$ || -z $app_id ]]; then
+  echo "Expected a simple workspace name and a non-empty app ID" >&2
+  exit 2
+fi
+
+# A terminal with the same class on a regular workspace is not the popup.
+popup_client() {
+  hyprctl clients -j 2>/dev/null | jq -ce --arg app_id "$app_id" --arg workspace "special:$workspace" '
+    first(.[] | select(.workspace.name == $workspace and
+                      (.class == $app_id or .initialClass == $app_id))) // empty'
+}
+
+workspace_visible() {
+  hyprctl monitors -j 2>/dev/null | jq -e --arg workspace "special:$workspace" \
+    'any(.[]; .specialWorkspace.name == $workspace)' >/dev/null
+}
+
+position_client_below_bar() {
+  local client=$1 value monitor address window_width
+  local monitor_x monitor_y monitor_width bar_height
+  local target_x target_y
+
+  monitor="$(hyprctl monitors -j 2>/dev/null | jq -c \
+    'first(.[] | select(.focused)) // empty')" || return 0
+  [[ -n "$client" && -n "$monitor" ]] || return 0
+
+  read -r address window_width < <(jq -r '[.address, .size[0]] | @tsv' <<<"$client")
+  read -r monitor_x monitor_y monitor_width bar_height < <(
+    jq -r '[.x, .y, ((.width / .scale) | floor), .reserved[1]] | @tsv' <<<"$monitor"
+  )
+
+  [[ $address =~ ^0x[[:xdigit:]]+$ ]] || return 0
+  for value in "$window_width" "$monitor_x" "$monitor_y" "$monitor_width" "$bar_height"; do
+    [[ $value =~ ^-?[0-9]+$ ]] || return 0
+  done
+
+  # The clock is centered in the top bar. Keep the popup centered beneath it,
+  # with a 12 px visual gap after the bar's reserved area.
+  target_x=$((monitor_x + (monitor_width - window_width) / 2))
+  (( target_x < monitor_x )) && target_x=$monitor_x
+  target_y=$((monitor_y + bar_height + 12))
+
+  hyprctl dispatch \
+    "hl.dsp.window.move({ x = $target_x, y = $target_y, window = \"address:$address\" })" \
+    >/dev/null 2>&1 || true
+}
+
+toggle_workspace() {
+  # Hyprland 0.55+ accepts dispatcher descriptions as Lua expressions.
+  hyprctl dispatch "hl.dsp.workspace.toggle_special(\"$workspace\")" >/dev/null
+}
+
+# An existing client lives on its named special workspace, so toggling that
+# workspace is enough to show it when hidden and hide it when visible.
+if client=$(popup_client); then
+  position_client_below_bar "$client"
+  toggle_workspace
+  exit 0
+fi
+
+omarchy-launch-tui --app-id="$app_id" "$@" >/dev/null 2>&1 &
+
+# Wait briefly for the terminal window rule to place the new client on its
+# hidden special workspace before revealing it.
+for _ in {1..60}; do
+  if client=$(popup_client); then
+    position_client_below_bar "$client"
+    # Closing a TUI with q can leave an empty special workspace visible. In
+    # that case the new client is already on screen and must not be toggled
+    # away immediately.
+    if ! workspace_visible; then
+      toggle_workspace
+    fi
+    exit 0
+  fi
+  sleep 0.05
+done
+
+notify-send -u critical "Omarchy popup" "Could not start $1"
+exit 1
