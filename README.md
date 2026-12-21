@@ -29,3 +29,4 @@ I also use this project to put what I’ve learnt in my university modules into 
 - [Media controls](patches/media-controls/) — I made the bar show playback state and added keyboard shortcuts to control music from a popup.
 - [System-wide volume controls](automation/volume-all/) — I made the volume keys adjust both my laptop speakers and Bluetooth speaker, even when different apps use each output.
 - [Voice dictation and microphone controls](automation/dictation/) — I hold F10 to dictate, watch the waveform and release to paste the transcript without sending it.
+- [Live VSCodium themes](automation/codium-live-theme/) — I keep the file VSCodium watches in place so it can pick up new colours when I switch desktop themes.

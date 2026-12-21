@@ -1,0 +1,47 @@
+#!/bin/bash
+exec python3 - <<'OMARCHY_CODIUM_PY'
+#!/usr/bin/env python3
+"""Keep Omarchy's generated VSCodium theme live without restarting the editor."""
+import json
+from pathlib import Path
+import shutil
+
+
+def sync(home):
+    state = home / '.local/state/omarchy'
+    if (state / 'toggles/skip-codium-theme-changes').exists():
+        return
+    current = state / 'current/theme'
+    source = current / 'vscode-theme.json'
+    manifest = home / '.vscode-oss/extensions/omarchy-theme/package.json'
+    if (current / 'vscode.json').exists() or not source.is_file() or not manifest.is_file():
+        return
+    content = source.read_text()
+    json.loads(content)  # Validate before replacing any working colours.
+    data = json.loads(manifest.read_text())
+    themes = data.get('contributes', {}).get('themes', [])
+    theme = next((t for t in themes if t.get('label') == 'Omarchy'), None)
+    if theme is None:
+        return
+    backup = state / 'backups/codium-live-theme-package.json'
+    if not backup.exists():
+        backup.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(manifest, backup)
+    # Omarchy replaces current/theme and recreates its extension theme file.
+    # This separate regular file survives both operations; write in place
+    # so the editor receives an UPDATED event for its existing watched path.
+    live = manifest.parent / 'themes/omarchy-live-color-theme.json'
+    live.parent.mkdir(parents=True, exist_ok=True)
+    if not live.exists() or live.read_text() != content:
+        live.write_text(content)
+    theme['path'] = './themes/omarchy-live-color-theme.json'
+    theme['_watch'] = True
+    updated = json.dumps(data, indent=2) + '\n'
+    if manifest.read_text() != updated:
+        manifest.write_text(updated)
+
+
+if __name__ == '__main__':
+    sync(Path.home())
+
+OMARCHY_CODIUM_PY
