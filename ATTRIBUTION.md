@@ -14,6 +14,7 @@ These are the projects I’ve customised on my machine. The revisions below iden
 | [Exposé](https://github.com/kristofferR/omarchy-expose) | [Touchpad dragging and workspace ordering](patches/window-overview/) | [54fa498](https://github.com/kristofferR/omarchy-expose/commit/54fa49816dafd676fb053f5f5343bf4847637830) | MIT · © 2026 Harel Malka and kristofferR |
 | [Better Media](https://github.com/BibekBhusal0/omarchy-better-media) | [Playback state and feedback](patches/media-controls/bibek.media/) | [7961cdc](https://github.com/BibekBhusal0/omarchy-better-media/commit/7961cdcac344257f07452d83e002c56871919c70) | MIT · © 2026 Bibek Bhusal |
 | [Player Widget](https://github.com/Saikomantisu/omarchy-playerwidget) | [Popup commands and keyboard controls](patches/media-controls/io.github.saikomantisu.playerwidget/) | [daf19dd](https://github.com/Saikomantisu/omarchy-playerwidget/commit/daf19ddd87cb610b1ae82c4c0827649f2060fde2) | MIT · © 2026 Saikomantisu |
+| [Omaplug](https://github.com/fross100/omaplug) | [Update checks for customised plugins](patches/omaplug/) | [48c119d](https://github.com/fross100/omaplug/commit/48c119d09680ab723484a21fe635a23fcdf2858e) | MIT · © 2026 Fross |
 
 The Omarchy package version is a comparison point. Individual plugins may have been cloned from earlier releases. The licences above apply to the respective upstream projects.
 

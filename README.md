@@ -31,3 +31,4 @@ I also use this project to put what I’ve learnt in my university modules into 
 - [Voice dictation and microphone controls](automation/dictation/) — I hold F10 to dictate, watch the waveform and release to paste the transcript without sending it.
 - [Live VSCodium themes](automation/codium-live-theme/) — I keep the file VSCodium watches in place so it can pick up new colours when I switch desktop themes.
 - [Windows VM isolation](automation/windows-vm/) — I check the VM configuration before launch, restrict access to my local network and keep my clipboard, drives and microphone out of the RDP session.
+- [Omaplug update checks](patches/omaplug/) — I can see when a plugin I’ve customised has an upstream update without including it in a bulk update.
