@@ -1,0 +1,2 @@
+module NotesOmacalcBackend
+plugin notesomacalc ..

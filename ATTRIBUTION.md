@@ -15,6 +15,8 @@ These are the projects I’ve customised on my machine. The revisions below iden
 | [Better Media](https://github.com/BibekBhusal0/omarchy-better-media) | [Playback state and feedback](patches/media-controls/bibek.media/) | [7961cdc](https://github.com/BibekBhusal0/omarchy-better-media/commit/7961cdcac344257f07452d83e002c56871919c70) | MIT · © 2026 Bibek Bhusal |
 | [Player Widget](https://github.com/Saikomantisu/omarchy-playerwidget) | [Popup commands and keyboard controls](patches/media-controls/io.github.saikomantisu.playerwidget/) | [daf19dd](https://github.com/Saikomantisu/omarchy-playerwidget/commit/daf19ddd87cb610b1ae82c4c0827649f2060fde2) | MIT · © 2026 Saikomantisu |
 | [Omaplug](https://github.com/fross100/omaplug) | [Update checks for customised plugins](patches/omaplug/) | [48c119d](https://github.com/fross100/omaplug/commit/48c119d09680ab723484a21fe635a23fcdf2858e) | MIT · © 2026 Fross |
+| [Omarchy Notes](https://github.com/Robindfuller/omarchy-notes) | [Markdown note library and calculator integration](patches/notes/) | [21835eb](https://github.com/Robindfuller/omarchy-notes/commit/21835eb0ca1a477695dd8662f2ec2eaccb1312ee) | MIT · © 2026 Robin Fuller |
+| [OmaCalc](https://github.com/omacom/omacalc) | [Embedded calculator and QML plugin](patches/notes/omacalc/) | [573d710](https://github.com/omacom/omacalc/commit/573d7106f5c6c0225864eb8634ae37ddcb657f63) | MIT · © 2026 David Heinemeier Hansson |
 
 The Omarchy package version is a comparison point. Individual plugins may have been cloned from earlier releases. The licences above apply to the respective upstream projects.
 

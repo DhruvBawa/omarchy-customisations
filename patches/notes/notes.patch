@@ -1,0 +1,439 @@
+diff --git a/Panel.qml b/Panel.qml
+index afca945..a2f6f77 100644
+--- a/Panel.qml
++++ b/Panel.qml
+@@ -6,7 +6,10 @@ import Quickshell.Io
+ import Quickshell.Wayland
+ import qs.Commons
+ import qs.Ui
++import qs.Ui as Ui
+ import "Links.js" as Links
++// Native module must load from disk rather than Quickshell's QML cache.
++import "@CALCULATOR_URI@" as Omacalc
+ 
+ // rdf.notes — a plain notepad in the bar, plus a clip shelf.
+ //
+@@ -55,6 +58,7 @@ Panel {
+ 
+   // Transient one-liner shown in the hero meta ("Copied", ...).
+   property string notice: ""
++  property bool calculatorOpen: false
+ 
+   readonly property bool pinned: store.pinned
+   readonly property var clips: store.clips
+@@ -67,6 +71,7 @@ Panel {
+   }
+   readonly property string heroMeta: {
+     if (notice !== "") return notice
++    if (store.error) return store.error
+     var status = (store.dirty || store.saving) ? "Saving…" : "Saved"
+     return status + " · " + (pinned ? "pinned" : "click outside to close")
+   }
+@@ -232,6 +237,11 @@ Panel {
+     function toggle(): void { root.toggle() }
+     function pin(): string { root.setPinned(true); return "ok" }
+     function unpin(): string { root.setPinned(false); return "ok" }
++    function calculator(): void {
++      root.calculatorOpen = true
++      root.open()
++      Qt.callLater(function() { if (root.contentItem) root.contentItem.openCalculator() })
++    }
+     function togglePin(): string { root.setPinned(!root.pinned); return root.pinned ? "pinned" : "unpinned" }
+     // Append a line to the notepad.
+     function append(text: string): string { store.append(text); return "ok" }
+@@ -313,11 +323,14 @@ Panel {
+     var p = button.mapToItem(win.contentItem, 0, 0)
+     var sw = scr.width, sh = scr.height
+     var pos = root.bar.position
++    // The bar window spans the screen; anchor to its painted strip instead.
++    var thickness = typeof root.bar.barSizeFor === "function"
++      ? root.bar.barSizeFor(scr.name) : root.bar.barSize
+     var x, y
+-    if (pos === "bottom") { x = p.x + button.width / 2 - w / 2; y = sh - win.height - h - gap }
+-    else if (pos === "left") { x = win.width + gap; y = p.y + button.height / 2 - h / 2 }
+-    else if (pos === "right") { x = sw - win.width - w - gap; y = p.y + button.height / 2 - h / 2 }
+-    else { x = p.x + button.width / 2 - w / 2; y = win.height + gap }
++    if (pos === "bottom") { x = p.x + button.width / 2 - w / 2; y = sh - thickness - h - gap }
++    else if (pos === "left") { x = thickness + gap; y = p.y + button.height / 2 - h / 2 }
++    else if (pos === "right") { x = sw - thickness - w - gap; y = p.y + button.height / 2 - h / 2 }
++    else { x = p.x + button.width / 2 - w / 2; y = thickness + gap }
+     x = Math.max(margin, Math.min(x, sw - w - margin))
+     y = Math.max(margin, Math.min(y, sh - h - margin))
+     return Qt.point(Math.round(x), Math.round(y))
+@@ -374,7 +387,34 @@ Panel {
+ 
+       // Guards the editor's onTextChanged while we push store text into it.
+       property bool syncing: false
++      property bool renaming: false
++      function beginRename() {
++        deleteConfirm.stop()
++        renameField.text = store.currentName.replace(/\.md$/, "")
++        renaming = true
++        Qt.callLater(function() { renameField.forceActiveFocus(); renameField.selectAll() })
++      }
++      function finishRename() {
++        if (!renameField.text.trim()) return
++        store.renameNote(renameField.text)
++        renaming = false
++        content.focusEditor()
++      }
+ 
++      function openCalculator() {
++        root.calculatorOpen = true
++        Qt.callLater(function() { calculator.focusCalculator() })
++      }
++      function returnToNote() {
++        root.calculatorOpen = false
++        content.focusEditor()
++      }
++      Shortcut {
++        sequence: "Ctrl+K"
++        enabled: root.opened
++        context: Qt.WindowShortcut
++        onActivated: calculator.activeFocus ? content.returnToNote() : content.openCalculator()
++      }
+       function focusKeys() { keyCatcher.forceActiveFocus() }
+       function focusEditor() {
+         editor.forceActiveFocus()
+@@ -412,15 +452,15 @@ Panel {
+ 
+       // Everything but the editor, so the editor can grow to fill what's left.
+       readonly property real chromeHeight: hero.height + sep.height
+-                                           + clipsBlock.height + footer.height
+-                                           + column.spacing * 4
++                                           + libraryControls.height + clipsBlock.height + footer.height
++                                           + column.spacing * 5
+       readonly property real editorMin: Style.space(150)
+       readonly property real editorMax: Math.max(editorMin, root.cardCap - kbPanel.verticalContentInset - chromeHeight)
+ 
+       PanelKeyCatcher {
+         id: keyCatcher
+         anchors.fill: parent
+-        blocked: editor.activeFocus
++        blocked: editor.activeFocus || renameField.activeFocus || calculator.activeFocus
+         onMoveRequested: function(dx, dy) { root.moveCursor(dx, dy) }
+         onActivateRequested: root.copyCursor()
+         onCloseRequested: root.close()
+@@ -458,6 +498,29 @@ Panel {
+               }
+             }
+             trailingControl: Component {
++              Row {
++                spacing: Style.space(6)
++                PanelActionButton {
++                  iconText: "󰃬"
++                  bordered: true
++                  hasCursor: root.calculatorOpen
++                  foreground: root.foreground
++                  fontFamily: root.fontFamily
++                  focusable: true
++                  tooltipText: "Omacalc (Ctrl+K); Escape returns to note"
++                  onClicked: root.calculatorOpen ? content.returnToNote() : content.openCalculator()
++                }
++                Ui.Button {
++                  text: "New"
++                  iconText: "+"
++                  foreground: root.foreground
++                  fontFamily: root.fontFamily
++                  bordered: true
++                  focusable: true
++                  enabled: store.notesLoaded && !store.saving
++                  tooltipText: "Save this note and start an empty one (Ctrl+N)"
++                  onClicked: { content.renaming = false; store.newNote() }
++                }
+               PanelActionButton {
+                 iconText: root.pinned ? "󰐃" : "󰤱"
+                 bordered: true
+@@ -468,14 +531,115 @@ Panel {
+                 tooltipText: root.pinned ? "Unpin — closes when you click away (ctrl+p)" : "Pin — stays open while you work (ctrl+p)"
+                 onClicked: root.setPinned(!root.pinned)
+               }
++              }
+             }
+           }
+ 
+           PanelSeparator { id: sep; foreground: root.foreground }
+ 
++          ColumnLayout {
++            id: libraryControls
++            width: parent.width
++            spacing: Style.space(6)
++            RowLayout {
++              Layout.fillWidth: true
++              Ui.Dropdown {
++                id: notePicker
++                visible: !content.renaming
++                Layout.fillWidth: true
++                options: store.noteNames
++                value: store.currentName
++                showLabel: false
++                foreground: root.foreground
++                fontFamily: root.fontFamily
++                enabled: store.notesLoaded && !store.saving
++                onChanged: function(value) { deleteConfirm.stop(); store.openNote(value) }
++              }
++              Ui.TextField {
++                id: renameField
++                visible: content.renaming
++                Layout.fillWidth: true
++                foreground: root.foreground
++                font.family: root.fontFamily
++                placeholderText: "Note name"
++                enabled: !store.saving
++                onAccepted: content.finishRename()
++                Keys.onPressed: function(event) {
++                  if (event.key === Qt.Key_Escape) {
++                    content.renaming = false
++                    content.focusEditor()
++                    event.accepted = true
++                    return
++                  }
++                  // Keep edge arrows in this editor rather than letting the
++                  // parent panel interpret them as workspace/clip navigation.
++                  var plain = !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.ShiftModifier | Qt.MetaModifier))
++                  if (plain && selectionStart === selectionEnd) {
++                    if (event.key === Qt.Key_Left && cursorPosition === 0) {
++                      cursorPosition = length
++                      event.accepted = true
++                      return
++                    }
++                    if (event.key === Qt.Key_Right && cursorPosition === length) {
++                      cursorPosition = 0
++                      event.accepted = true
++                      return
++                    }
++                  }
++                  event.accepted = false
++                }
++              }
++              PanelActionButton {
++                iconText: content.renaming ? "󰄬" : "󰏫"
++                bordered: true
++                focusable: true
++                foreground: root.foreground
++                fontFamily: root.fontFamily
++                size: notePicker.implicitHeight
++                enabled: store.notesLoaded && !store.saving
++                tooltipText: content.renaming ? "Save name (Enter); Escape cancels" : "Rename this note"
++                onClicked: content.renaming ? content.finishRename() : content.beginRename()
++              }
++              Ui.Button {
++                text: deleteConfirm.running ? "Confirm?" : "Delete"
++                iconText: "󰆴"
++                foreground: deleteConfirm.running ? root.urgent : root.foreground
++                fontFamily: root.fontFamily
++                bordered: true
++                focusable: true
++                enabled: store.notesLoaded && !store.saving
++                tooltipText: "Move this note to trash. Click again to confirm."
++                onClicked: {
++                  if (deleteConfirm.running && deleteConfirm.noteName === store.currentName) {
++                    deleteConfirm.stop()
++                    store.deleteNote()
++                  } else {
++                    deleteConfirm.noteName = store.currentName
++                    deleteConfirm.restart()
++                  }
++                }
++              }
++            }
++            Timer {
++              id: deleteConfirm
++              property string noteName: ""
++              interval: 5000
++            }
++
++          }
++
++          Omacalc.Calculator {
++            id: calculator
++            width: parent.width
++            height: Math.min(implicitHeight, Math.max(Style.space(230), root.cardCap - kbPanel.verticalContentInset - content.chromeHeight))
++            visible: root.calculatorOpen
++            onReturnToNote: content.returnToNote()
++          }
++
+           // -- the pad --
+           BorderSurface {
+             id: editorFrame
++            visible: !root.calculatorOpen
+             width: parent.width
+             readonly property bool hot: editorHover.hovered
+             readonly property var spec: Border.controlSpec(editor.activeFocus ? "focus" : (hot ? "hover-cursor" : "normal"), root.foreground, Color.accent)
+@@ -505,6 +669,7 @@ Panel {
+ 
+               TextArea.flickable: TextArea {
+                 id: editor
++                readOnly: !store.notesLoaded || (store.saving && store.request.action !== "save")
+                 wrapMode: TextEdit.Wrap
+                 textFormat: TextEdit.PlainText
+                 padding: 0
+@@ -527,6 +692,7 @@ Panel {
+                   var ctrl = event.modifiers & Qt.ControlModifier
+                   if (event.key === Qt.Key_Escape) { root.close(); event.accepted = true; return }
+                   if (ctrl && (event.key === Qt.Key_P)) { root.setPinned(!root.pinned); event.accepted = true; return }
++                  if (ctrl && event.key === Qt.Key_N) { store.newNote(); event.accepted = true; return }
+                   if (ctrl && (event.key === Qt.Key_S)) { store.flush(); root.flash("Saved"); event.accepted = true; return }
+                   if (ctrl && event.key === Qt.Key_O) {
+                     var href = Links.hrefAt(text, cursorPosition)
+@@ -667,7 +833,8 @@ Panel {
+               id: footLeft
+               anchors.left: parent.left
+               anchors.leftMargin: Style.space(4)
+-              text: "notes.md · " + root.lineCount + (root.lineCount === 1 ? " line" : " lines")
++              textFormat: Text.PlainText
++              text: store.currentName + " · " + root.lineCount + (root.lineCount === 1 ? " line" : " lines")
+               color: root.dim
+               font.family: root.fontFamily
+               font.pixelSize: Style.font.caption
+diff --git a/Store.qml b/Store.qml
+index 207f5cf..e96cdb4 100644
+--- a/Store.qml
++++ b/Store.qml
+@@ -31,76 +31,95 @@ Item {
+   // binds to it to re-sync its contents.
+   property int externalRevision: 0
+ 
+-  readonly property string notesPath: dir + "/notes.md"
++  property string currentName: "notes.md"
++  property var noteNames: []
++  property string error: ""
++  readonly property string notesPath: dir + "/" + currentName
+   readonly property string clipsPath: dir + "/clips.json"
+   readonly property string statePath: dir + "/state.json"
++  property var request: ({})
++  property string response: ""
+ 
+-  // Called by the editor. Debounced save; flush() forces it.
+   function setText(t) {
+-    var s = String(t)
+-    if (s === text) return
+-    text = s
++    if ((saving && request.action !== "save") || !notesLoaded) return
++    var value = String(t)
++    if (value === text) return
++    text = value
+     dirty = true
+     saveTimer.restart()
+   }
+ 
+-  function flush() {
++  function run(action, extra) {
++    if (saving || (action !== "load" && !notesLoaded)) return
+     saveTimer.stop()
+-    if (!dirty) return
++    request = Object.assign({ action: action, name: currentName, text: text }, extra || {})
++    error = ""
++    response = ""
+     saving = true
+-    notesView.pendingSave = true
+-    notesView.setText(text)
+-    dirty = false
++    fileProcess.command = ["python3", "@NOTE_HELPER@", dir]
++    fileProcess.stdinEnabled = true
++    fileProcess.running = true
+   }
+-
+-  // Append a line (used by IPC `append`).
++  function flush() { if (dirty && !saving) run("save") }
++  function deleteNote() { run("delete") }
++  function newNote() { run("new") }
++  function renameNote(title) { run("rename", { title: title }) }
++  function saveAs(title) { run("saveAs", { title: title }) }
++  function openNote(name) { if (name !== currentName) run("open", { target: name }) }
+   function append(line) {
+-    var l = String(line || "")
+-    if (l === "") return
+-    var t = text
+-    if (t !== "" && t.charAt(t.length - 1) !== "\n") t += "\n"
+-    setText(t + l + "\n")
++    if (!line || saving) return
++    setText(text + (text && text.slice(-1) !== "\n" ? "\n" : "") + line + "\n")
+     flush()
+   }
+ 
+-  Timer {
+-    id: saveTimer
+-    interval: 500
+-    onTriggered: store.flush()
+-  }
+-
+-  FileView {
+-    id: notesView
+-    property bool pendingSave: false
+-    path: store.notesPath
+-    printErrors: false
+-    atomicWrites: true
+-    watchChanges: true
+-    onLoaded: {
+-      if (pendingSave) return
+-      var t = text()
+-      var first = !store.notesLoaded
+-      store.notesLoaded = true
+-      if (t === store.text) return
+-      // External change wins unless we have unsaved keystrokes — in that
+-      // case our copy is newer; it gets written on the next flush.
+-      if (store.dirty && !first) return
+-      store.text = t
+-      store.externalRevision++
++  Timer { id: saveTimer; interval: 500; onTriggered: store.flush() }
++  Process {
++    id: fileProcess
++    onStarted: {
++      write(JSON.stringify(store.request))
++      stdinEnabled = false
+     }
+-    onLoadFailed: function(err) {
+-      // No file yet — empty pad; created on first save.
+-      store.notesLoaded = true
+-    }
+-    onFileChanged: if (!pendingSave) reload()
+-    onSaved: { pendingSave = false; store.saving = false }
+-    onSaveFailed: function(err) {
+-      pendingSave = false
++    stdout: StdioCollector { onStreamFinished: store.response = text }
++    onExited: {
++      try {
++        var result = JSON.parse(store.response)
++        if (!result.ok) throw new Error(result.error)
++        store.currentName = result.name
++        store.noteNames = result.notes
++        if (store.request.action === "save") {
++          // A save acknowledges its snapshot. Never push that snapshot back
++          // into the editor: typing may have continued while it was written.
++          store.dirty = store.text !== store.request.text
++        } else {
++          var changed = store.text !== result.text
++          store.text = result.text
++          store.dirty = false
++          if (changed) store.externalRevision++
++        }
++        store.notesLoaded = true
++      } catch (e) {
++        store.error = "Could not save/open note: " + e.message
++      }
+       store.saving = false
+-      store.dirty = true
+-      console.warn("rdf.notes: failed to save " + store.notesPath + ": " + FileViewError.toString(err))
++      if (!store.error && store.dirty) saveTimer.restart()
+     }
+   }
++  // Follow external edits without replacing unsaved text.
++  FileView {
++    path: store.notesPath
++    watchChanges: true
++    printErrors: false
++    onFileChanged: reload()
++    onLoaded: {
++      if (!store.notesLoaded || store.saving || store.dirty) return
++      var updated = text()
++      if (updated !== store.text) {
++        store.text = updated
++        store.externalRevision++
++      }
++    }
++  }
++  onDirChanged: if (dir) Qt.callLater(function() { store.run("load") })
+ 
+   // ---- clips ----------------------------------------------------------------
+ 
