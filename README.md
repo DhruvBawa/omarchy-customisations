@@ -27,3 +27,4 @@ I also use this project to put what I’ve learnt in my university modules into 
 - [Terminal and shell](terminal/) — I switch Codex accounts from Bash and centre terminal popups below the bar on whichever monitor I’m using.
 - [Google Calendar integration](automation/calendar-sync/) — I wrote a Python adapter so the Omarchy Calendar widget can reuse my Calcurse sign-in.
 - [Media controls](patches/media-controls/) — I made the bar show playback state and added keyboard shortcuts to control music from a popup.
+- [System-wide volume controls](automation/volume-all/) — I made the volume keys adjust both my laptop speakers and Bluetooth speaker, even when different apps use each output.

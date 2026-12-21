@@ -1,0 +1,57 @@
+#!/bin/bash
+set -euo pipefail
+
+case "${1:-}" in
+  raise) step=5 ;;
+  lower) step=-5 ;;
+  +1) step=1 ;;
+  -1) step=-1 ;;
+  mute-toggle) step=0 ;;
+  *)
+    echo "Usage: omarchy-volume-all {raise|lower|+1|-1|mute-toggle}" >&2
+    exit 2
+    ;;
+esac
+
+# Held keys can start another process before the previous write finishes.
+exec 9>"${XDG_RUNTIME_DIR:?}/omarchy-volume-all.lock"
+flock 9
+
+default_sink=$(pactl get-default-sink)
+sinks=$(pactl -f json list sinks)
+state=$(jq -er --arg sink "$default_sink" '
+  .[] | select(.name == $sink) |
+  [(.volume | to_entries[0].value.value_percent | rtrimstr("%") | tonumber), .mute] |
+  @tsv' <<< "$sinks") || {
+  echo "Cannot read the default output." >&2
+  exit 1
+}
+read -r volume muted <<< "$state"
+
+if ((step == 0)); then
+  if [[ $muted == true ]]; then
+    muted=false
+    target=0
+  else
+    muted=true
+    target=1
+  fi
+  command=set-sink-mute
+else
+  volume=$((volume + step))
+  ((volume > 100)) && volume=100
+  ((volume < 0)) && volume=0
+  command=set-sink-volume
+  target="${volume}%"
+fi
+
+# Use the same absolute target even if the outputs started out of sync.
+while IFS= read -r sink; do
+  pactl "$command" "$sink" "$target"
+done < <(jq -r '.[].name' <<< "$sinks")
+
+icon=volume-high
+if [[ $muted == true || $volume == 0 ]]; then
+  icon=volume-muted
+fi
+omarchy-osd -i "$icon" -p "$volume"
