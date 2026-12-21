@@ -5,6 +5,7 @@
 *.local
 *.local.*
 credentials.json
+oauth2_cred
 client_secret*.json
 token.json
 token_cache.json
