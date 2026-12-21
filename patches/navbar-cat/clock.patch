@@ -1,0 +1,213 @@
+diff --git a/Brain.js b/Brain.js
+index 4d739ae..ed23bc0 100644
+--- a/Brain.js
++++ b/Brain.js
+@@ -72,6 +72,10 @@ function freshState(seed) {
+     pounceStartedAt: null,
+     pounceFrom: 0,
+     lastPounceAt: null,
++    // A request to stop in the reserved centre is redirected to the far edge.
++    // Keep that edge until the original request leaves the centre, otherwise a
++    // persistent request (such as a pointer) would send the cat back and forth.
++    centerRedirectDirection: null,
+   }
+ }
+ 
+@@ -353,6 +357,45 @@ function leapPose(edge, alongDir, outward) {
+   return dx < 0 ? "dwleft" : "dwright"
+ }
+ 
++// The centre avoidance used by pickSpot only covers destinations the cat
++// chooses for itself. Reactions such as music and charging deliberately ask it
++// to stay at input.x, which can strand it over the clock if they begin while it
++// is crossing. Redirect any target overlapping the reserved band to the far
++// edge and latch that edge for as long as the middle request persists.
++function redirectCenterTarget(input, state, want, maxX) {
++  var avoid = input.config && input.config.avoidCenter
++  if (!(avoid > 0) || maxX <= 0) {
++    state.centerRedirectDirection = null
++    return want
++  }
++
++  var gapStart = input.barLength * (1 - avoid) / 2
++  var gapEnd = input.barLength * (1 + avoid) / 2
++  var target = clamp(want.target, 0, maxX)
++  var overlaps = target < gapEnd && target + input.catSize > gapStart
++  if (!overlaps) {
++    state.centerRedirectDirection = null
++    return want
++  }
++
++  if (state.centerRedirectDirection === null || state.centerRedirectDirection === undefined) {
++    var direction
++    if (input.x + input.catSize <= gapStart) direction = 1
++    else if (input.x >= gapEnd) direction = -1
++    else direction = state.lastDir < 0 ? -1 : 1
++    state.centerRedirectDirection = direction
++  }
++
++  // Keep the side stable, but recompute its position after a resize.
++  want.target = state.centerRedirectDirection > 0
++    ? clamp(gapEnd, 0, maxX)
++    : clamp(gapStart - input.catSize, 0, maxX)
++  if (want.gait === "idle" && Math.abs(want.target - input.x) > ARRIVE_EPS) {
++    want.gait = "walk"
++  }
++  return want
++}
++
+ function decide(input, state) {
+   state = state || freshState()
+   var maxX = Math.max(0, input.barLength - input.catSize)
+@@ -360,7 +403,7 @@ function decide(input, state) {
+   var edge = input.edge || (vertical ? "left" : "top")
+   var now = input.now
+ 
+-  var want = intent(input, state)
++  var want = redirectCenterTarget(input, state, intent(input, state), maxX)
+   var rawTarget = want.target
+   var target = clamp(rawTarget, 0, maxX)
+   var delta = target - input.x
+diff --git a/Cat.qml b/Cat.qml
+index 58ed7f6..68b595b 100644
+--- a/Cat.qml
++++ b/Cat.qml
+@@ -30,36 +30,36 @@ Item {
+   property string omarchyPath: ""
+ 
+   readonly property string pluginId: manifest && manifest.id ? String(manifest.id) : "io.github.tallsam.navbar-cat"
+-  readonly property string assetDir: {
+-    var dir = manifest && manifest.__sourceDir ? String(manifest.__sourceDir) : ""
+-    if (dir === "") return ""
+-    return (dir.indexOf("file://") === 0 ? dir : "file://" + dir) + "/assets"
+-  }
+-  readonly property string helper: {
+-    var dir = manifest && manifest.__sourceDir ? String(manifest.__sourceDir) : ""
+-    if (dir === "") return ""
+-    return dir.replace(/^file:\/\//, "") + "/bin/navbar-cat-cursor"
+-  }
++  // Resolve bundled files relative to this component; private manifest paths
++  // are not exposed to third-party plugins.
++  readonly property string assetDir: Qt.resolvedUrl("assets").toString()
++  readonly property string helper: decodeURIComponent(
++    Qt.resolvedUrl("bin/navbar-cat-cursor").toString().replace(/^file:\/\//, ""))
+ 
+-  // The shell assigns `manifest` after the component is constructed, so every
+-  // path derived from it is empty for the first moments of life. Nothing that
+-  // touches the filesystem may start before this turns true, or the sprite
+-  // tries to load `/cat32-fill.png` and the helper is launched as
+-  // `/bin/navbar-cat-cursor`.
+   readonly property bool ready: assetDir !== "" && helper !== ""
+ 
+   // ---------------------------------------------------------------- config
+ 
+   // Settings live inline on this plugin's entry in shell.json's `plugins[]`,
+   // per the shell's storage rules.
+-  readonly property var config: {
+-    var settings = shell && shell.shellConfig ? shell.shellConfig.plugins : null
+-    if (Array.isArray(settings)) {
+-      for (var i = 0; i < settings.length; i++) {
+-        if (settings[i] && String(settings[i].id || "") === root.pluginId) return settings[i]
++  property var config: ({})
++  FileView {
++    path: (Quickshell.env("XDG_CONFIG_HOME") || Quickshell.env("HOME") + "/.config") + "/omarchy/shell.json"
++    watchChanges: true
++    onFileChanged: reload()
++    onLoaded: {
++      try {
++        var entries = JSON.parse(text()).plugins || []
++        var next = {}
++        for (var i = 0; i < entries.length; i++) {
++          if (entries[i].id === root.pluginId) { next = entries[i]; break }
++        }
++        root.config = next
++        root.nudge()
++      } catch (error) {
++        console.warn("Navbar Cat: could not read settings:", error)
+       }
+     }
+-    return ({})
+   }
+ 
+   readonly property real speed: Number(config.speed) > 0 ? Number(config.speed) : 1.0
+diff --git a/test/brain.test.mjs b/test/brain.test.mjs
+index 9da742d..6842557 100644
+--- a/test/brain.test.mjs
++++ b/test/brain.test.mjs
+@@ -710,10 +710,48 @@ test("avoidCenter: 0 lets the cat use the whole bar again", () => {
+   assert.ok(picks.some((x) => inCentre(x)), "with avoidance off the middle is fair game");
+ });
+ 
+-test("chasing the pointer still goes to the middle if that is where you point", () => {
+-  // The keep-clear rule governs where the cat chooses to stop, not where you
+-  // send it. A cat that refused to come to the middle would just look broken.
+-  const out = decide({ pointer: { onBar: true, pos: BAR / 2 }, x: 100 });
++test("a request to stop in the middle continues to the far edge", () => {
++  const config = { ...input().config, avoidCenter: 0.2 };
++
++  const fromLeft = decide({ x: 500, music: true, config });
++  assert.equal(fromLeft.reason, "music");
++  assert.equal(fromLeft.target, 600);
++  assert.equal(fromLeft.gait, "walk");
++
++  const rightState = Brain.freshState();
++  rightState.lastDir = -1;
++  const fromRight = decide({ x: 900, pointer: { onBar: true, pos: 500 }, config }, rightState);
++  assert.equal(fromRight.reason, "chase");
++  assert.equal(fromRight.target, 384);
++});
++
++test("a persistent middle request stays latched at one edge", () => {
++  const config = { ...input().config, avoidCenter: 0.2, pounce: false };
++  const crossing = decide({ x: 100, pointer: { onBar: true, pos: 500 }, config });
++  assert.equal(crossing.target, 600);
++
++  const landed = Brain.decide(
++    input({ now: 10_100, x: 600, pointer: { onBar: true, pos: 500 }, config }),
++    crossing.state,
++  );
++  assert.equal(landed.target, 600, "must not turn around at the far edge");
++  assert.equal(landed.gait, "idle");
++});
++
++test("leaving the middle clears the latched redirect", () => {
++  const config = { ...input().config, avoidCenter: 0.2, pounce: false };
++  const redirected = decide({ x: 100, pointer: { onBar: true, pos: 500 }, config });
++  const outside = Brain.decide(
++    input({ now: 10_100, x: 600, pointer: { onBar: true, pos: 900 }, config }),
++    redirected.state,
++  );
++  assert.equal(outside.target, 892);
++  assert.equal(outside.state.centerRedirectDirection, null);
++});
++
++test("avoidCenter: 0 still lets the cat chase the pointer into the middle", () => {
++  const config = { ...input().config, avoidCenter: 0 };
++  const out = decide({ pointer: { onBar: true, pos: BAR / 2 }, x: 100, config });
+   assert.equal(out.reason, "chase");
+   assert.ok(inCentre(out.target), "the cat must still come when called to the centre");
+ });
+@@ -853,3 +891,23 @@ test("an unknown hour behaves like an ordinary day", () => {
+   assert.equal(r.stirEveryScale, 1);
+   assert.equal(r.brisk, false);
+ });
++
++test("the chosen edge follows bar and clock area resizing", () => {
++  const config = { ...input().config, avoidCenter: 0.2, pounce: false };
++  const crossing = decide({ x: 100, pointer: { onBar: true, pos: 500 }, config });
++  const resized = decide({ x: 600, barLength: 1200,
++    pointer: { onBar: true, pos: 600 }, config }, crossing.state);
++  assert.equal(resized.target, 720);
++  const wider = decide({ x: 720, barLength: 1200,
++    pointer: { onBar: true, pos: 600 }, config: { ...config, avoidCenter: 0.4 } }, resized.state);
++  assert.equal(wider.target, 840);
++});
++
++test("a leftward redirect allows for the whole cat when its size changes", () => {
++  const config = { ...input().config, avoidCenter: 0.2, pounce: false };
++  const pointer = { onBar: true, pos: 500 };
++  const crossing = decide({ x: 900, pointer, config });
++  assert.equal(crossing.target, 384);
++  const larger = decide({ x: 384, catSize: 32, pointer, config }, crossing.state);
++  assert.equal(larger.target, 368);
++});
