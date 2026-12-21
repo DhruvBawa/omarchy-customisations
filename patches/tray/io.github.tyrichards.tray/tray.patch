@@ -1,0 +1,240 @@
+diff --git a/Tray.qml b/Tray.qml
+index faa4e2d..3e8b539 100644
+--- a/Tray.qml
++++ b/Tray.qml
+@@ -26,23 +26,15 @@ BarWidget {
+     ? bar.shell.serviceFor(root.moduleName) : null
+   readonly property var hostedWidgetRegistry: trayService ? trayService.barWidgetRegistry : null
+ 
+-  // Hover-to-expand, driven by the drag-out overlay's single HoverHandler:
+-  // two stacked hover items (the overlay plus a handler in the drawer) fight
+-  // over hover and oscillate the reveal, so the overlay is the one authority.
+-  // While another widget's panel is open, its focus grab swallows hover
+-  // entirely, so the drawer cannot open by pointing at it — but clicks still
+-  // arrive, so a deliberate chevron click holds it open (clickExpanded) until
+-  // that panel closes.
+-  property bool expanded: clickExpanded || (overlayHover.hovered && !exteriorPopoutOpen)
+-  readonly property bool exteriorPopoutOpen: root.bar && root.bar.activePopout ? !ownPopoutActive : false
+-  property bool clickExpanded: false
+-  onExteriorPopoutOpenChanged: if (!exteriorPopoutOpen) clickExpanded = false
++  // The tray's mixed content opens in a click-driven panel below the bar.
++  property bool expanded: false
+ 
+   function closeExteriorPopout() {
+     var popout = root.bar ? root.bar.activePopout : null
+     if (popout && popout !== root && typeof popout.close === "function") popout.close()
+   }
+   property bool managePopupOpen: false
++  property bool drawerPopupOpen: false
+   property bool trayMenuOpen: false
+   property var activeTrayItem: null
+   property var activeTrayAnchor: null
+@@ -200,7 +192,7 @@ BarWidget {
+ 
+   // Match Waybar's group/tray-expander drawer transition-duration.
+   readonly property int animationDuration: 600
+-  property real revealProgress: (expanded || dragOver || ownPopoutActive) ? 1 : 0
++  property real revealProgress: 0
+ 
+   Behavior on revealProgress {
+     NumberAnimation { duration: root.animationDuration; easing.type: Easing.OutCubic }
+@@ -592,12 +584,9 @@ BarWidget {
+     width: root.width
+     height: root.height
+ 
+-    // The single hover authority for the tray (drives root.expanded) and the
+-    // pointing-hand cursor over clickable content. Non-blocking, so hosted
+-    // widgets' own hover styling and tooltips still work underneath.
++    // Pointer feedback only; hovering never opens the tray.
+     HoverHandler {
+       id: overlayHover
+-      onHoveredChanged: if (!hovered) root.clickExpanded = false
+       cursorShape: {
+         var slot = dragOutOverlay.parent
+         if (root && root.bar && slot !== root && typeof root.bar.moduleClickTargetAt === "function"
+@@ -828,6 +817,7 @@ BarWidget {
+   }
+ 
+   function close() {
++    drawerPopupOpen = false
+     managePopupOpen = false
+     trayMenuOpen = false
+   }
+@@ -1017,14 +1007,15 @@ BarWidget {
+           width: implicitWidth
+           height: implicitHeight
+           x: 0
+-          text: "\uf053"
++          text: "\uf078"
+           onPressed: function(button) {
+             if (button === Qt.RightButton) root.managePopupOpen = !root.managePopupOpen
+             else if (button === Qt.LeftButton) {
+               // Opening the drawer is also a dismissal gesture for whatever
+               // exterior panel is up.
+               root.closeExteriorPopout()
+-              root.clickExpanded = true
++              root.managePopupOpen = false
++              root.drawerPopupOpen = !root.drawerPopupOpen
+             }
+           }
+         }
+@@ -1047,7 +1038,7 @@ BarWidget {
+             spacing: 0
+ 
+             Repeater {
+-              model: root.drawerEntries
++              model: []
+               delegate: DrawerEntry {}
+             }
+           }
+@@ -1087,7 +1078,7 @@ BarWidget {
+           width: implicitWidth
+           height: implicitHeight
+           y: 0
+-          text: "\uf053"
++          text: "\uf078"
+           textRotation: 90
+           onPressed: function(button) {
+             if (button === Qt.RightButton) root.managePopupOpen = !root.managePopupOpen
+@@ -1095,7 +1086,8 @@ BarWidget {
+               // Opening the drawer is also a dismissal gesture for whatever
+               // exterior panel is up.
+               root.closeExteriorPopout()
+-              root.clickExpanded = true
++              root.managePopupOpen = false
++              root.drawerPopupOpen = !root.drawerPopupOpen
+             }
+           }
+         }
+@@ -1115,7 +1107,7 @@ BarWidget {
+             spacing: 0
+ 
+             Repeater {
+-              model: root.drawerEntries
++              model: []
+               delegate: DrawerEntry {}
+             }
+           }
+@@ -1159,7 +1151,58 @@ BarWidget {
+     popupAnchorProxy.height = root.height
+   }
+ 
+-  onManagePopupOpenChanged: if (managePopupOpen) snapshotPopupAnchor()
++  onManagePopupOpenChanged: if (managePopupOpen) {
++    drawerPopupOpen = false
++    snapshotPopupAnchor()
++  }
++  onDrawerPopupOpenChanged: if (drawerPopupOpen) snapshotPopupAnchor()
++
++  KeyboardPanel {
++    id: drawerPopup
++    anchorItem: popupAnchorProxy
++    owner: root
++    bar: root.bar
++    open: root.drawerPopupOpen
++    contentWidth: drawerPopup.fittedContentWidth(Style.space(320))
++    contentHeight: drawerPopup.fittedContentHeight(drawerPopupContent.implicitHeight)
++
++    PanelKeyCatcher {
++      anchors.fill: parent
++      onCloseRequested: root.close()
++    }
++
++    Column {
++      id: drawerPopupContent
++      width: parent.width
++      spacing: Style.space(10)
++
++      Text {
++        text: "Tray"
++        color: root.foreground
++        font.family: root.fontFamily
++        font.pixelSize: Style.font.heading
++      }
++
++      Flow {
++        id: drawerPopupFlow
++        width: parent.width
++        spacing: Style.space(4)
++
++        Repeater {
++          model: root.drawerEntries
++          delegate: DrawerEntry {}
++        }
++      }
++
++      Text {
++        visible: !root.hasDrawerContent
++        text: "No tray entries"
++        color: root.foreground
++        font.family: root.fontFamily
++        font.pixelSize: Style.font.body
++      }
++    }
++  }
+ 
+   // KeyboardPanel rather than PopupCard: an xdg-popup can never take layer
+   // keyboard focus, so Escape could not reach it. This is the same base the
+@@ -1363,7 +1406,7 @@ BarWidget {
+   // what used to let a stray tooltip pop up on top of the open menu.
+   KeyboardPanel {
+     id: trayMenuPopup
+-    anchorItem: root.activeTrayAnchor || root
++    anchorItem: popupAnchorProxy
+     owner: root
+     bar: root.bar
+     open: root.trayMenuOpen
+@@ -1734,6 +1777,7 @@ BarWidget {
+     }
+     readonly property var activeItem: {
+       if (registryComponent) return registryLoader.item
++      if (installedWidgetLoader.active) return installedWidgetLoader.item
+       if (customType === "qml") return qmlLoader.item
+       if (customType === "command") return commandLoader.item
+       return null
+@@ -1760,6 +1804,45 @@ BarWidget {
+       if ("bar" in target) target.bar = root.bar
+       if ("moduleName" in target) target.moduleName = widgetId
+       if ("settings" in target) target.settings = widgetSettings
++      if ("anchorItem" in target) target.anchorItem = popupAnchorProxy
++      if ("trayAnchorItem" in target) target.trayAnchorItem = popupAnchorProxy
++    }
++
++    Connections {
++      target: hostedRoot.activeItem
++      ignoreUnknownSignals: true
++      function onOpenedChanged() {
++        if (hostedRoot.activeItem && hostedRoot.activeItem.opened)
++          root.drawerPopupOpen = false
++      }
++    }
++
++    // Captured widgets are metadata-only in newer shells because they are
++    // absent from the top-level layout. Resolve their installed entry point.
++    readonly property string installedSourceDir: {
++      var registry = root.hostedWidgetRegistry
++      var record = registry && registry.widgets[widgetId]
++      return record && record.metadata ? String(record.metadata.sourceDir || "") : ""
++    }
++    property var installedManifest: null
++    FileView {
++      path: hostedRoot.installedSourceDir ? hostedRoot.installedSourceDir + "/manifest.json" : ""
++      printErrors: false
++      onLoaded: {
++        try { hostedRoot.installedManifest = JSON.parse(text()) }
++        catch (error) { console.warn("Tray: invalid widget manifest", hostedRoot.widgetId, error) }
++      }
++    }
++    Loader {
++      id: installedWidgetLoader
++      active: !hostedRoot.registryComponent && !hostedRoot.customType && !!hostedRoot.installedManifest
++      source: active && hostedRoot.installedManifest.entryPoints
++        ? "file://" + hostedRoot.installedSourceDir + "/" + hostedRoot.installedManifest.entryPoints.barWidget : ""
++      anchors.fill: parent
++      onLoaded: {
++        hostedRoot.injectProps()
++        Qt.callLater(hostedRoot.injectProps)
++      }
+     }
+ 
+     Loader {

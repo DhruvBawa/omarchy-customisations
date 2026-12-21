@@ -1,0 +1,29 @@
+diff --git a/qml/BarWidget.qml b/qml/BarWidget.qml
+index f0a5459..e6c887d 100644
+--- a/qml/BarWidget.qml
++++ b/qml/BarWidget.qml
+@@ -11,6 +11,7 @@ import "Bridge.js" as Bridge
+ BarWidget {
+     id: root
+     moduleName: "rimuru.screentime"
++    property var trayAnchorItem: null
+ 
+     readonly property var directService: bar && bar.shell ? bar.shell.serviceFor(moduleName) : null
+     property var bridgedService: null
+@@ -133,7 +134,7 @@ BarWidget {
+         if ("settings" in target)
+             target.settings = root.settings;
+         if ("anchorItem" in target)
+-            target.anchorItem = button;
++            target.anchorItem = root.trayAnchorItem || button;
+         if ("hostWidget" in target)
+             target.hostWidget = root;
+     }
+@@ -142,6 +143,7 @@ BarWidget {
+     implicitHeight: button.implicitHeight
+ 
+     onBarChanged: injectPanel()
++    onTrayAnchorItemChanged: injectPanel()
+     onSettingsChanged: {
+         injectPanel();
+         pushSettings();

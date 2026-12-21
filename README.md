@@ -33,3 +33,4 @@ I also use this project to put what I’ve learnt in my university modules into 
 - [Windows VM isolation](automation/windows-vm/) — I check the VM configuration before launch, restrict access to my local network and keep my clipboard, drives and microphone out of the RDP session.
 - [Omaplug update checks](patches/omaplug/) — I can see when a plugin I’ve customised has an upstream update without including it in a bulk update.
 - [Markdown notes and calculator](patches/notes/) — I turned a single scratchpad into a library of Markdown notes and embedded OmaCalc so I can work out a number without leaving the panel.
+- [Click-to-open tray](patches/tray/) — I moved tray icons and widgets into a drawer that opens on click. Screentime and Omaplug use the tray’s position when opening their own panels.

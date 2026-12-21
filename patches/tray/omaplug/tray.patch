@@ -1,0 +1,45 @@
+diff --git a/BarWidget.qml b/BarWidget.qml
+index b2b236f..2405352 100644
+--- a/BarWidget.qml
++++ b/BarWidget.qml
+@@ -38,13 +38,14 @@ BarWidget {
+     readonly property bool popoutSwitchClosing: panelItem ? panelItem.popoutSwitchClosing === true : false
+     function closeForPopoutSwitch() { if (panelItem) panelItem.closeForPopoutSwitch() }
+ 
++    property var trayAnchorItem: null
+     function injectPanel() {
+         var target = panelLoader.item
+         if (!target) return
+         panelItem = target
+         if ("bar" in target) target.bar = root.bar
+         if ("settings" in target) target.settings = root.settings
+-        if ("anchorItem" in target) target.anchorItem = button
++        if ("anchorItem" in target) target.anchorItem = root.trayAnchorItem || button
+         if ("hostWidget" in target) target.hostWidget = root
+     }
+ 
+@@ -52,6 +53,7 @@ BarWidget {
+     implicitHeight: button.implicitHeight
+ 
+     onBarChanged: injectPanel()
++    onTrayAnchorItemChanged: injectPanel()
+     onSettingsChanged: injectPanel()
+ 
+     // Built on first use, or shortly after startup for the update badge and the
+diff --git a/Panel.qml b/Panel.qml
+--- a/Panel.qml
++++ b/Panel.qml
+@@ -1537,7 +1537,12 @@ Panel {
+       var entries = Array.isArray(layout[section]) ? layout[section] : []
+       for (var i = 0; i < entries.length; i++) {
+         var widgets = entries[i] && Array.isArray(entries[i].widgets) ? entries[i].widgets : []
+-        for (var j = 0; j < widgets.length; j++) nested[String(widgets[j])] = true
++        for (var j = 0; j < widgets.length; j++) {
++          var widget = widgets[j]
++          var nestedId = widget && typeof widget === "object"
++            ? (widget.entry ? widget.entry.id : widget.id) : widget
++          if (nestedId && (!widget || widget.listed !== false)) nested[String(nestedId)] = true
++        }
+         // Drawer hosts (e.g. Nook) keep children as `items` entries, not `widgets` ids.
+         var items = entries[i] && Array.isArray(entries[i].items) ? entries[i].items : []
+         for (var k = 0; k < items.length; k++) {
