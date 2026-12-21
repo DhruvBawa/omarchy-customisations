@@ -30,3 +30,4 @@ I also use this project to put what I’ve learnt in my university modules into 
 - [System-wide volume controls](automation/volume-all/) — I made the volume keys adjust both my laptop speakers and Bluetooth speaker, even when different apps use each output.
 - [Voice dictation and microphone controls](automation/dictation/) — I hold F10 to dictate, watch the waveform and release to paste the transcript without sending it.
 - [Live VSCodium themes](automation/codium-live-theme/) — I keep the file VSCodium watches in place so it can pick up new colours when I switch desktop themes.
+- [Windows VM isolation](automation/windows-vm/) — I check the VM configuration before launch, restrict access to my local network and keep my clipboard, drives and microphone out of the RDP session.

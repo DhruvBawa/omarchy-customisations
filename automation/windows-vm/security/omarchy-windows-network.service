@@ -1,0 +1,13 @@
+[Unit]
+Description=Network isolation for the Omarchy Windows VM bridge
+After=ufw.service nftables.service
+Before=docker.service
+
+[Service]
+Type=oneshot
+ExecStartPre=/usr/bin/python3 /var/lib/omarchy/windows/security/check-config.py
+ExecStart=/usr/bin/nft -f /var/lib/omarchy/windows/security/vm-network.nft
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

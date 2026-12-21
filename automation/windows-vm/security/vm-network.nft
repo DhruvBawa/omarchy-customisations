@@ -1,0 +1,23 @@
+# Documentation address only. Replace both DNS destinations with the host-side resolver.
+add table inet omarchy_windows
+flush table inet omarchy_windows
+table inet omarchy_windows {
+    chain host_input {
+        type filter hook input priority -10; policy accept;
+        iifname "omwin0" ct state established,related counter accept
+        iifname "omwin0" ip daddr 192.0.2.53 udp dport 53 counter accept
+        iifname "omwin0" ip daddr 192.0.2.53 tcp dport 53 counter accept
+        iifname "omwin0" counter drop
+    }
+    chain vm_forward {
+        type filter hook forward priority -10; policy accept;
+        oifname "omwin0" tcp dport 5900 counter drop
+        iifname "omwin0" ct state established,related counter accept
+        iifname "omwin0" ip daddr { 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16, 224.0.0.0/4, 240.0.0.0/4 } counter drop
+        iifname "omwin0" ip6 daddr { ::/128, ::1/128, fc00::/7, fe80::/10, ff00::/8 } counter drop
+    }
+    chain console_output {
+        type filter hook output priority -10; policy accept;
+        oifname "omwin0" tcp dport 5900 counter drop
+    }
+}

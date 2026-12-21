@@ -1,0 +1,13 @@
+#!/bin/bash
+set -euo pipefail
+case "${1:-}" in
+launch|start)
+  [[ -x "$HOME/.config/windows/secure-rdp/xfreerdp3" ]] || {
+    echo "Missing RDP filter. Refusing to launch." >&2
+    exit 1
+  }
+  pkexec /usr/bin/systemctl restart omarchy-windows-network.service
+  export PATH="$HOME/.config/windows/secure-rdp:$PATH"
+  ;;
+esac
+exec /usr/bin/omarchy-windows-vm "$@"

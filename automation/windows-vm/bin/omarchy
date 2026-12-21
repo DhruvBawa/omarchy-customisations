@@ -1,0 +1,11 @@
+#!/bin/bash
+set -euo pipefail
+if [[ "${1:-}" == windows && "${2:-}" == vm ]]; then
+  shift 2
+  exec "$HOME/.local/bin/omarchy-windows-vm" "$@"
+fi
+if [[ "${1:-}" == windows-vm ]]; then
+  shift
+  exec "$HOME/.local/bin/omarchy-windows-vm" "$@"
+fi
+exec /usr/bin/omarchy "$@"
