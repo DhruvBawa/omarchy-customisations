@@ -2,6 +2,8 @@
 
 I wanted to capture a window or drag out a region without choosing a mode first. I changed slurp’s pointer handler and added a Hyprland launcher that copies the result to the clipboard as a PNG.
 
+![Dragging to select a region and right-clicking to select a window](../../assets/demos/smart-selection.gif)
+
 | Input | Result |
 | --- | --- |
 | Left drag | Capture a region at least 5 logical pixels wide and tall. Smaller drags and bare clicks keep the picker open. |

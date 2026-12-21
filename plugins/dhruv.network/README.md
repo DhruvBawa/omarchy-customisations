@@ -2,6 +2,8 @@
 
 Omarchy pings Cloudflare (`1.1.1.1`) to measure internet latency. Some networks filter those requests, so I could browse the web while the panel showed a timeout.
 
+<img src="../../assets/screenshots/network.png" alt="Network panel showing sample latency, transfer rates and connection details" width="500">
+
 I [changed the panel](latency.patch) to call [my Bash helper](network-status). It pings Google (`8.8.8.8`) alongside Omarchy’s check and keeps Cloudflare’s reading whenever it’s available. If both pings fail, it tries HTTPS connections to Google and then Cloudflare, converting curl’s `time_connect` from seconds to milliseconds.
 
 The fallback fills only an empty `internet_ping_ms` field. TCP connection time can include DNS lookup, so the panel’s Ping and Loss figures reflect a mix of probes. They can’t tell me how many ICMP packets were lost.

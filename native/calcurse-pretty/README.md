@@ -2,6 +2,8 @@
 
 I wanted to tick off recurring tasks without losing sight of what I’d done that week. I [patched Calcurse](task-groups.patch) to keep checked items under their weekday, even when I hide other completed tasks. Local tasks come first, followed by my weekly checklist and Google Tasks.
 
+![Calcurse showing sample weekly tasks grouped by weekday alongside the calendar](../../assets/screenshots/calcurse.png)
+
 [My Python script](bin/calcurse-weekly-tasks) checks the ISO week on startup, after a save and when a [systemd timer](systemd/calcurse-weekly-tasks-reset.timer) runs on Monday. It uses stable task IDs so renaming a task keeps its check mark. It backs up the previous list before replacing it and keeps five backups.
 
 ## Keyboard shortcuts

@@ -2,6 +2,10 @@
 
 I wanted to move a window across workspaces even when I ran out of room on my touchpad. I changed Exposé so I can right-click a window card, lift my finger to reposition it and keep dragging. Lifting over a workspace drops the window there.
 
+![Dragging the Projects window from workspace 1 to 8 across two touchpad gestures](../../assets/demos/expose.gif)
+
+*I used simulated touchpad events and sample windows to demonstrate the drag and drop in an isolated QML preview.*
+
 ## How it works
 
 While a card is held, [a Python helper](touchpad-contact) reads Linux input events. It checks `BTN_TOUCH` at the end of each event frame so a button release or a pause in movement doesn’t count as a finger lift. If events are lost, it reads the current contact state again without reporting a false drop.

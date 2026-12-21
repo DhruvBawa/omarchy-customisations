@@ -6,6 +6,8 @@ My [Python helper](note-files.py) writes each note to a temporary file in the sa
 
 I exposed [OmaCalc’s C++ backend](omacalc/SOURCE.md) to QML and adapted its keypad to fit the panel. The arithmetic comes from OmaCalc.
 
+<img src="../../assets/screenshots/notes.png" alt="Notes panel with a sample note open and the embedded calculator showing 480" width="500">
+
 | Shortcut | Action |
 | --- | --- |
 | Ctrl + N | Save the current note and create a new one |

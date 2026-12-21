@@ -2,6 +2,8 @@
 
 I added ten [searchable commands](menus.patch) to Spotlight. Typing `install editors` takes me straight to Omarchy’s editor choices. Searching for `power options` opens the System menu, where I can choose what to do.
 
+![Spotlight showing Omarchy menu shortcuts for the search term install](../../assets/screenshots/spotlight.png)
+
 The other shortcuts open Install, Style, Services, Development, Terminals, Browsers, AI and Gaming. Each passes a fixed menu name to `omarchy menu summon`.
 
 I also raised the card’s default opacity to 77.5%. In this version, the Python settings helper and QML agree on the default. A saved `cardOpacity` still takes precedence.

@@ -2,6 +2,8 @@
 
 I changed [Tray](io.github.tyrichards.tray/tray.patch) so I can move the pointer across the bar without opening the drawer. A click reveals the icons and widgets. Right-click opens the management panel.
 
+<img src="../../assets/screenshots/tray.png" alt="Open tray drawer showing app icons and widgets below the bar" width="412">
+
 When a widget moves into the drawer, the shell may only know where it’s installed. I read its manifest to find the QML file to load. When the widget opens its own panel, the drawer closes. I pass the tray’s position to [Screentime](rimuru.screentime/tray.patch) and [Omaplug](omaplug/tray.patch) so their panels stay anchored even after the button disappears.
 
 Omaplug also recognises widgets stored inside tray entries and skips unlisted ones. Outside the tray, both plugins still anchor to their own buttons.

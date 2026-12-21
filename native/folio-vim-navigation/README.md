@@ -2,6 +2,8 @@
 
 I wanted to browse files with `h`, `j`, `k` and `l` and still type those letters when renaming a file. I mapped the keys in Folio’s file views so the shortcuts only apply when a view has keyboard focus.
 
+![Navigating with h, j, k and l, then typing the same keys to rename a file to hjkl-map.md](../../assets/demos/folio-navigation.gif)
+
 `j` moves down and `k` moves up. The other two keys follow the view’s existing left and right arrow actions.
 
 | View | `h` | `l` |
