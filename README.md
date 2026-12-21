@@ -28,3 +28,4 @@ I also use this project to put what I’ve learnt in my university modules into 
 - [Google Calendar integration](automation/calendar-sync/) — I wrote a Python adapter so the Omarchy Calendar widget can reuse my Calcurse sign-in.
 - [Media controls](patches/media-controls/) — I made the bar show playback state and added keyboard shortcuts to control music from a popup.
 - [System-wide volume controls](automation/volume-all/) — I made the volume keys adjust both my laptop speakers and Bluetooth speaker, even when different apps use each output.
+- [Voice dictation and microphone controls](automation/dictation/) — I hold F10 to dictate, watch the waveform and release to paste the transcript without sending it.

@@ -1,0 +1,50 @@
+state_file = "auto"
+engine = "whisper"
+
+[hotkey]
+# Hyprland handles both edges of F10.
+enabled = false
+
+[audio]
+device = "default"
+sample_rate = 16000
+max_duration_secs = 60
+pause_media = true
+duck_media = false
+
+[audio.feedback]
+enabled = false
+
+[whisper]
+mode = "local"
+model = "base.en"
+language = "en"
+translate = false
+
+[output]
+mode = "paste"
+fallback_to_clipboard = true
+auto_submit = false
+
+[text]
+smart_auto_submit = false
+
+[output.notification]
+on_recording_start = false
+on_recording_stop = false
+on_transcription = false
+
+[osd]
+enabled = true
+frontend = "gtk4"
+position = "bottom-center"
+width_px = 400
+height_px = 56
+margin_px = 24
+top_margin = 0.85
+opacity = 0.95
+waveform_window_secs = 3.0
+peak_decay_db_per_sec = 6.0
+waveform_gain = 10.0
+style = "default"
+layout = "compact"

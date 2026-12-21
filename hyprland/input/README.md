@@ -6,7 +6,7 @@ I use the same left and right keys to navigate at two levels. `Super + H/L` move
 | --- | --- |
 | Alt + Home | Send End, releasing it 50 ms later |
 | F9 or keycode 248 | Return to the previous workspace in either Fn mode |
-| Hold F10 | Start Voxtype on press and stop on release |
+| Hold F10 | Start [Voxtype](../../automation/dictation/) on press and stop on release |
 | Copilot key | Wait 150 ms for the modifiers to clear, then open the context menu with wtype |
 | Super + Alt + H/L | Open the hardware menu or cycle the workspace layout |
 | Super + Ctrl + Alt + L | Lock the session |
