@@ -27,7 +27,7 @@ I also keep earlier and optional customisations here. For example, I now use Oma
 
 ### Desktop and window management
 
-- [Workspace app icons](plugins/dhruv.workspaces/) — I keep all ten workspace numbers visible on each monitor and show an icon for every open window so I can find an app at a glance.
+- [ChromaSpaces](https://github.com/DhruvBawa/omarchy-chromaspaces) — I turned my [workspace bar customisation](plugins/dhruv.workspaces/) into a standalone Omarchy plugin. It shows one icon per window in colours that follow the desktop theme.
 - [Hyprland window rules](hyprland/windows/) — I centre Yazi and keep OmaCalc 20 pixels from the right edge, regardless of monitor width.
 - [Hyprland appearance](hyprland/appearance/) — I use tighter gaps, rounded corners and a small change in opacity to distinguish the focused window without borders.
 - [Power-aware refresh rate](hyprland/refresh-rate/) — I wrote a Bash watcher to switch my laptop display between 120 Hz on external power and 60 Hz on battery.

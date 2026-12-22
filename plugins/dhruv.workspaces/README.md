@@ -6,6 +6,8 @@ I used to switch between workspaces just to find a window. Now I keep all ten sl
 
 Omarchy assigns ten workspace IDs per monitor. On the second monitor, IDs 11–20 appear as `1` through `9` and `0`. [My patch](workspace-icons.patch) keeps empty slots visible and leaves visiting workspaces after the ten local ones. It retains Omarchy’s scrolling and layout controls.
 
+I published [ChromaSpaces](https://github.com/DhruvBawa/omarchy-chromaspaces) as a standalone plugin with a compact mode for crowded bars. The instructions below are for my original `dhruv.workspaces` patch.
+
 ## Build and test
 
 ```sh
