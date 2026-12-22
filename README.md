@@ -9,6 +9,12 @@ I also use this project to put what I’ve learnt in my university modules into 
 - [CP2106 · Orbital](Lessons/CP2106.md) — How building MindMesh influenced the way I handle keyboard shortcuts and background updates.
 - [CS2103T · Software Engineering](Lessons/CS2103T.md) — How I use Git and regression tests to make my changes easier to understand and maintain.
 
+## About my setup
+
+I run Omarchy on Arch Linux with Hyprland. I used Omarchy 4.6.1-1 as a reference when documenting these changes. Some settings depend on my hardware, like the [refresh rates supported by my laptop display](hyprland/refresh-rate/).
+
+I also keep earlier and optional customisations here. For example, I now use Omarchy’s default volume keys, but I’ve kept my [script for adjusting all audio outputs together](automation/volume-all/).
+
 ## Customisations
 
 ### Navigation and screenshots
@@ -53,3 +59,11 @@ I also use this project to put what I’ve learnt in my university modules into 
 - [Windows VM isolation](automation/windows-vm/) — I check the VM configuration before launch, restrict access to my local network and keep my clipboard, drives and microphone out of the RDP session.
 - [Omaplug update checks](patches/omaplug/) — I can see when a plugin I’ve customised has an upstream update without including it in a bulk update.
 - [Network latency fallback](plugins/dhruv.network/) — I added a second ping target and a TCP fallback so the panel can still show a reading when a network filters ping requests. [Screenshot](assets/screenshots/network.png)
+
+## Acknowledgements
+
+Thanks to the maintainers of Omarchy and the open-source projects I’ve customised. I’ve listed the [upstream projects, authors, revisions and licences](ATTRIBUTION.md) alongside my changes.
+
+## Licence
+
+I’ve released my original contributions under the [MIT licence](LICENSE). Third-party code and assets retain their original licences and copyright notices.
