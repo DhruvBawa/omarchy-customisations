@@ -51,6 +51,12 @@ I also keep earlier and optional customisations here. For example, I now use Oma
 - [JBL Flip 6 volume fix](automation/jbl-volume/) — My speaker didn’t respond reliably to Bluetooth volume changes, so I configured PipeWire to adjust the volume in software for that speaker alone.
 - [Voice dictation and microphone controls](automation/dictation/) — I hold F10 to dictate, watch the waveform and release to paste the transcript without sending it.
 
+### Neovim
+
+- [Named workspaces](neovim/#named-workspaces) — I can keep different sets of tabs and splits for the same project and reopen them from the dashboard.
+- [Development tools](neovim/#development-tools) — I select Python environments per project, configure Java and QML language servers and switch between Codex profiles.
+- [Navigation and appearance](neovim/#navigation-and-appearance) — I added shortcuts to my Omarchy folders and made long filenames readable in a narrow Neo-tree sidebar.
+
 ### Development and system tools
 
 - [Terminal and shell](terminal/) — I switch Codex accounts from Bash and centre terminal popups below the bar on whichever monitor I’m using.
